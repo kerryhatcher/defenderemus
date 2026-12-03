@@ -1,3 +1,4 @@
+pub(super) mod mitigation;
 pub(super) mod packages;
 
 use defenderemus_core::InstalledPackage;

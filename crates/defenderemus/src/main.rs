@@ -70,6 +70,21 @@ enum AuditCommand {
         json: bool,
     },
 
+    /// List saved findings and their mitigations.
+    FindingList {
+        /// Stored audit ID. Defaults to the newest audit.
+        #[arg(long)]
+        audit_id: Option<NonZeroI64>,
+
+        /// Show only findings of this kind.
+        #[arg(long, value_enum)]
+        kind: Option<history::mitigation::Kind>,
+
+        /// Write the findings as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+
     /// Audit this Linux host and save a mitigation report.
     #[command(name = "audit-localhost")]
     Run {
@@ -146,6 +161,20 @@ fn execute(cli: Cli) -> io::Result<()> {
         AuditCommand::PackageDiff { from, to, json } => {
             let db = history::open(&path)?;
             history::packages::print_diff(&db, from.get(), to.get(), json, &mut io::stdout().lock())
+        }
+        AuditCommand::FindingList {
+            audit_id,
+            kind,
+            json,
+        } => {
+            let db = history::open(&path)?;
+            history::mitigation::print_list(
+                &db,
+                audit_id.map(NonZeroI64::get),
+                kind,
+                json,
+                &mut io::stdout().lock(),
+            )
         }
         AuditCommand::Run {
             tls_port,
