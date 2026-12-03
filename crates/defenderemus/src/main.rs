@@ -85,6 +85,18 @@ enum AuditCommand {
         json: bool,
     },
 
+    /// Compare findings across two audits of the same host.
+    FindingDiff {
+        /// Older audit ID.
+        from: NonZeroI64,
+        /// Newer audit ID.
+        to: NonZeroI64,
+
+        /// Write findings and coverage gaps as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+
     /// Audit this Linux host and save a mitigation report.
     #[command(name = "audit-localhost")]
     Run {
@@ -172,6 +184,16 @@ fn execute(cli: Cli) -> io::Result<()> {
                 &db,
                 audit_id.map(NonZeroI64::get),
                 kind,
+                json,
+                &mut io::stdout().lock(),
+            )
+        }
+        AuditCommand::FindingDiff { from, to, json } => {
+            let db = history::open(&path)?;
+            history::mitigation::print_diff(
+                &db,
+                from.get(),
+                to.get(),
                 json,
                 &mut io::stdout().lock(),
             )

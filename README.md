@@ -88,6 +88,9 @@ The command requires matching host and inventory scope and preserves parallel
 installed versions of a package.
 Review saved findings and suggested mitigations with `defenderemus finding-list`.
 Use `--kind update-available` to focus on candidate updates.
+Use `defenderemus finding-diff OLD_ID NEW_ID` to see new, changed, and
+unobserved findings alongside gaps in the later audit. An unobserved finding
+still needs verification before you close it.
 
 ## Verify on each distribution
 
