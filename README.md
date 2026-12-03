@@ -79,6 +79,8 @@ sqlite3 "$HOME/.defenderemus/defenderemus.sqlite3" \
 
 List recent audits and their finding counts with `defenderemus audit-list`.
 Use `--limit` to set the number of rows and `--json` for structured output.
+Export a saved audit as JSON with `defenderemus audit-show [AUDIT_ID]`.
+Omit the ID to export the latest audit.
 
 ## Verify on each distribution
 

@@ -6,7 +6,7 @@ use defenderemus_core::audit_localhost_with_inventory;
 use std::{
     env,
     io::{self, Write},
-    num::{NonZeroU16, NonZeroU32},
+    num::{NonZeroI64, NonZeroU16, NonZeroU32},
     path::PathBuf,
     process::ExitCode,
 };
@@ -25,7 +25,8 @@ struct Cli {
 #[derive(Subcommand)]
 enum AuditCommand {
     /// List stored audits, newest first.
-    AuditList {
+    #[command(name = "audit-list")]
+    List {
         /// Maximum number of audits to display.
         #[arg(long, default_value = "20")]
         limit: NonZeroU32,
@@ -35,8 +36,16 @@ enum AuditCommand {
         json: bool,
     },
 
+    /// Export a stored audit, including findings, checks, and inventory, as JSON.
+    #[command(name = "audit-show")]
+    Show {
+        /// Stored audit ID. Defaults to the newest audit.
+        audit_id: Option<NonZeroI64>,
+    },
+
     /// Audit this Linux host and save a mitigation report.
-    AuditLocalhost {
+    #[command(name = "audit-localhost")]
+    Run {
         /// Probe TLS on this TCP port on IPv4 and IPv6 loopback. Repeat for multiple ports.
         #[arg(long, value_name = "PORT")]
         tls_port: Vec<NonZeroU16>,
@@ -63,7 +72,7 @@ fn execute(cli: Cli) -> io::Result<()> {
     let directory = cli.report_dir.map_or_else(default_report_dir, Ok)?;
     let path = directory.join("defenderemus.sqlite3");
     match cli.command {
-        AuditCommand::AuditList { limit, json } => {
+        AuditCommand::List { limit, json } => {
             let db = history::open(&path).map_err(io::Error::other)?;
             let audits = history::list(&db, limit.get()).map_err(io::Error::other)?;
             let mut stdout = io::stdout().lock();
@@ -88,7 +97,12 @@ fn execute(cli: Cli) -> io::Result<()> {
                 Ok(())
             }
         }
-        AuditCommand::AuditLocalhost {
+        AuditCommand::Show { audit_id } => {
+            let db = history::open(&path)?;
+            let audit = history::show(&db, audit_id.map(NonZeroI64::get))?;
+            write_json(&mut io::stdout().lock(), &audit)
+        }
+        AuditCommand::Run {
             tls_port,
             ssh_port,
             json,
