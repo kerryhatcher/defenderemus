@@ -1,8 +1,9 @@
 mod distro;
+mod inventory;
 mod ssh;
 pub(super) use ssh::audit as check_ssh;
 
-use crate::{CheckStatus, Finding, FindingKind, Report};
+use crate::{CheckStatus, Finding, FindingKind, PackageInventory, Report};
 use std::{
     collections::BTreeMap,
     io,
@@ -129,7 +130,10 @@ fn dnf_updates(stdout: &str) -> impl Iterator<Item = (&str, &str)> {
 
 const PACKAGE_CHECK: &str = "crypto_package_updates";
 
-pub(super) fn check_updates(report: &mut Report) {
+pub(super) fn audit_packages(
+    report: &mut Report,
+    include_inventory: bool,
+) -> Option<PackageInventory> {
     use distro::Profile;
     let contents = match distro::read_os_release() {
         Ok(contents) => contents,
@@ -139,11 +143,19 @@ pub(super) fn check_updates(report: &mut Report) {
                 CheckStatus::Unavailable,
                 format!("Could not read os-release: {error}"),
             );
-            return report.check(
+            report.check(
                 PACKAGE_CHECK,
                 CheckStatus::Skipped,
                 "Distribution is unknown.",
             );
+            if include_inventory {
+                report.check(
+                    "installed_package_inventory",
+                    CheckStatus::Skipped,
+                    "Distribution is unknown.",
+                );
+            }
+            return None;
         }
     };
     let distro = distro::parse(&contents);
@@ -166,7 +178,42 @@ pub(super) fn check_updates(report: &mut Report) {
             distro.version.unwrap_or("version unknown")
         ),
     );
-    let (manager, output) = match distro.profile {
+    let packages = if include_inventory || distro.profile == Profile::SteamOs {
+        match inventory::collect(&distro) {
+            Ok((inventory, status, detail)) => {
+                if include_inventory {
+                    report.check("installed_package_inventory", status, detail);
+                }
+                if distro.profile == Profile::SteamOs {
+                    steamos_crypto_inventory(report, &inventory, status);
+                }
+                Some(inventory)
+            }
+            Err(error) => {
+                let status = if error.kind() == io::ErrorKind::Unsupported {
+                    CheckStatus::Skipped
+                } else {
+                    CheckStatus::Unavailable
+                };
+                if include_inventory {
+                    report.check("installed_package_inventory", status, error.to_string());
+                }
+                if distro.profile == Profile::SteamOs {
+                    report.check("crypto_package_inventory", status, error.to_string());
+                }
+                None
+            }
+        }
+    } else {
+        None
+    };
+    check_updates(report, distro.profile);
+    packages.filter(|_| include_inventory)
+}
+
+fn check_updates(report: &mut Report, profile: distro::Profile) {
+    use distro::Profile;
+    let (manager, output) = match profile {
         Profile::Fedora => {
             let mut args = vec![
                 "--cacheonly",
@@ -186,7 +233,13 @@ pub(super) fn check_updates(report: &mut Report) {
                 "30s",
             ),
         ),
-        Profile::SteamOs => return steamos_packages(report),
+        Profile::SteamOs => {
+            return report.check(
+                PACKAGE_CHECK,
+                CheckStatus::Skipped,
+                "Check Steam > Settings > System > Software Updates for SteamOS image updates.",
+            );
+        }
         Profile::Unsupported => {
             return report.check(
                 PACKAGE_CHECK,
@@ -195,7 +248,7 @@ pub(super) fn check_updates(report: &mut Report) {
             );
         }
     };
-    check_cached_updates(report, manager, distro.profile, output);
+    check_cached_updates(report, manager, profile, output);
 }
 
 fn check_cached_updates(
@@ -250,36 +303,20 @@ fn check_cached_updates(
     }
 }
 
-fn pacman_inventory(stdout: &str) -> impl Iterator<Item = (&str, &str)> {
-    stdout.lines().filter_map(|line| {
-        let mut fields = line.split_whitespace();
-        let package = fields.next()?;
-        let version = fields.next()?;
-        (fields.next().is_none() && is_crypto_package(package)).then_some((package, version))
-    })
-}
-
-fn steamos_packages(report: &mut Report) {
-    const INVENTORY: &str = "crypto_package_inventory";
-    report.check(
-        PACKAGE_CHECK,
-        CheckStatus::Skipped,
-        "Check Steam > Settings > System > Software Updates for SteamOS image updates.",
-    );
-    let output = match run("/usr/bin/pacman", &["--query", "--color", "never"], "15s") {
-        Ok(output) if output.status.success() => output,
-        Ok(output) => {
-            return report.check(INVENTORY, CheckStatus::Unavailable, diagnostic(&output));
-        }
-        Err(error) => return report.check(INVENTORY, CheckStatus::Unavailable, error.to_string()),
-    };
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let packages: Vec<_> = pacman_inventory(&stdout)
-        .map(|(name, version)| format!("{name} {version}"))
+fn steamos_crypto_inventory(
+    report: &mut Report,
+    inventory: &PackageInventory,
+    status: CheckStatus,
+) {
+    let packages: Vec<_> = inventory
+        .packages
+        .iter()
+        .filter(|package| is_crypto_package(&package.name))
+        .map(|package| format!("{} {}", package.name, package.version))
         .collect();
     report.check(
-        INVENTORY,
-        CheckStatus::Completed,
+        "crypto_package_inventory",
+        status,
         if packages.is_empty() {
             "No selected packages in the local pacman inventory.".to_owned()
         } else {
@@ -356,7 +393,7 @@ pub(super) fn check_tls(report: &mut Report, endpoint: SocketAddr) {
 
 #[cfg(test)]
 mod tests {
-    use super::{apt_updates, dnf_updates, pacman_inventory};
+    use super::{apt_updates, dnf_updates};
 
     #[test]
     fn ubuntu_apt_reports_updates_to_installed_crypto_packages() {
@@ -388,14 +425,6 @@ gnutls.x86_64         3.8.11-1.fc45";
                 ("openssl-libs.x86_64", "1:3.5.4-2.fc45"),
                 ("openssl-libs.i686", "1:3.5.4-2.fc45")
             ]
-        );
-    }
-    #[test]
-    fn steamos_pacman_inventory_keeps_installed_versions() {
-        let output = "openssh 10.6p1-1\nopenssl 4.0.3-1\nmesa 26.1-1\nnginx";
-        assert_eq!(
-            pacman_inventory(output).collect::<Vec<_>>(),
-            [("openssh", "10.6p1-1"), ("openssl", "4.0.3-1")]
         );
     }
 }

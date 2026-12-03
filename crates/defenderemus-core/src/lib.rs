@@ -16,6 +16,32 @@ pub struct Report {
     pub checks: Vec<Check>,
 }
 
+/// An audit and its installed-package snapshot.
+#[derive(Debug, Serialize)]
+pub struct InventoryReport {
+    #[serde(flatten)]
+    pub report: Report,
+    /// Absent when no supported package database could be read.
+    pub package_inventory: Option<PackageInventory>,
+}
+
+/// Read-only inventory from the native package database.
+#[derive(Debug, Serialize)]
+pub struct PackageInventory {
+    pub distro_id: String,
+    pub distro_version: Option<String>,
+    pub package_manager: &'static str,
+    pub packages: Vec<InstalledPackage>,
+}
+
+/// A package identity with its native version and architecture.
+#[derive(Debug, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct InstalledPackage {
+    pub name: String,
+    pub version: String,
+    pub architecture: String,
+}
+
 /// A mitigation item keyed by check and affected asset.
 #[derive(Debug, Serialize)]
 pub struct Finding {
@@ -43,7 +69,7 @@ pub struct Check {
     pub detail: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CheckStatus {
     Completed,
@@ -85,6 +111,26 @@ pub fn audit_localhost_with_ssh(
     tls_ports: &[NonZeroU16],
     ssh_ports: &[NonZeroU16],
 ) -> io::Result<Report> {
+    Ok(audit(tls_ports, ssh_ports, false)?.report)
+}
+
+/// Audit loopback services and collect an installed-package snapshot where supported.
+///
+/// # Errors
+///
+/// Returns an error if the host is unsupported or the system clock precedes the Unix epoch.
+pub fn audit_localhost_with_inventory(
+    tls_ports: &[NonZeroU16],
+    ssh_ports: &[NonZeroU16],
+) -> io::Result<InventoryReport> {
+    audit(tls_ports, ssh_ports, true)
+}
+
+fn audit(
+    tls_ports: &[NonZeroU16],
+    ssh_ports: &[NonZeroU16],
+    include_inventory: bool,
+) -> io::Result<InventoryReport> {
     if !cfg!(target_os = "linux") {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
@@ -93,7 +139,7 @@ pub fn audit_localhost_with_ssh(
     }
 
     let mut report = Report {
-        schema_version: 1,
+        schema_version: if include_inventory { 2 } else { 1 },
         scanned_at_unix_seconds: SystemTime::UNIX_EPOCH
             .elapsed()
             .map_err(io::Error::other)?
@@ -107,7 +153,7 @@ pub fn audit_localhost_with_ssh(
         checks: Vec::new(),
     };
     linux::inventory_listeners(&mut report);
-    linux::check_updates(&mut report);
+    let package_inventory = linux::audit_packages(&mut report, include_inventory);
     if tls_ports.is_empty() {
         report.check(
             "loopback_tls",
@@ -131,7 +177,10 @@ pub fn audit_localhost_with_ssh(
     report
         .findings
         .sort_unstable_by(|left, right| left.id.cmp(&right.id));
-    Ok(report)
+    Ok(InventoryReport {
+        report,
+        package_inventory,
+    })
 }
 
 fn loopback_endpoints(ports: &[NonZeroU16]) -> impl Iterator<Item = SocketAddr> {

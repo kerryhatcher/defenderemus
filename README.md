@@ -28,8 +28,11 @@ The Linux audit follows actions 1, 2, and 5 of
   from package versions. SSH offers cover settings visible to the loopback
   client, including available host-key types. Authentication policy and host
   certificate trust are outside the check.
-- It chooses package checks by `os-release` ID. Fedora uses cached DNF5
-  metadata, and Ubuntu and Debian use an APT upgrade simulation. Cache age,
+- It inventories installed packages using RPM on Fedora, dpkg on Ubuntu and
+  Debian, and pacman on SteamOS. Each snapshot records the distro ID and
+  release, package manager, and package names, native versions, and
+  architectures. Package update checks run separately. Fedora uses cached
+  DNF5 metadata, and Ubuntu and Debian use an APT upgrade simulation. Cache age,
   excluded packages, and APT dependency changes can affect coverage.
   SteamOS inventories installed crypto packages through pacman and directs
   operators to Steam's Software Updates screen for image update status.
@@ -44,12 +47,30 @@ The audit requires no elevated privileges. It uses `/usr/bin/timeout` to bound
 external checks and records unavailable or inconclusive checks in the report.
 It neither installs updates nor refreshes package metadata.
 
-Each run saves an audit, its findings, and its check outcomes to
+Each run saves an audit, its package snapshot, findings, and check outcomes to
 `~/.defenderemus/defenderemus.sqlite3`. Use `--report-dir` to put the database
 in another directory. `--json` still prints the current report to stdout.
 Compare finding IDs across audits for the same host. A missing finding can
 reflect a coverage gap, so confirm mitigation before closing it. A completed
 audit exits successfully even if it contains findings.
+
+The JSON report includes `package_inventory` with the snapshot or `null` when
+the inventory cannot run. Check the `installed_package_inventory` outcome
+before comparing snapshots. A partial collection is reported as inconclusive.
+Snapshots cover the native package database. Repository origin, manually
+installed binaries, application dependency scans, and CVE matching are outside
+this inventory. The next audit upgrades an existing SQLite database to schema
+2 and preserves its history. Earlier audits have no package snapshot. Back up
+the database before upgrading if you need to keep using a CLI that expects
+schema 1.
+
+To see a package's recorded versions across audits, query the SQLite database.
+
+```sh
+sqlite3 "$HOME/.defenderemus/defenderemus.sqlite3" \
+  "SELECT audit_id, name, version, architecture FROM installed_packages
+   WHERE name = 'openssh-server' ORDER BY audit_id;"
+```
 
 `~/.defenderemus/config.toml` is reserved for future settings.
 

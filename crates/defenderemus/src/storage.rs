@@ -1,8 +1,8 @@
-use defenderemus_core::{CheckStatus, FindingKind, Report};
+use defenderemus_core::{CheckStatus, FindingKind, InventoryReport, PackageInventory};
 use rusqlite::{Connection, TransactionBehavior, params};
 use std::{error::Error, fs, io, path::Path, time::Duration};
 
-const SCHEMA: &str = "
+const SCHEMA_V1: &str = "
 CREATE TABLE audits (
     id INTEGER PRIMARY KEY,
     report_schema_version INTEGER NOT NULL,
@@ -32,6 +32,24 @@ CREATE INDEX checks_by_audit ON checks (audit_id);
 PRAGMA user_version = 1;
 ";
 
+const MIGRATION_V2: &str = "
+CREATE TABLE package_inventories (
+    audit_id INTEGER PRIMARY KEY REFERENCES audits(id) ON DELETE CASCADE,
+    distro_id TEXT NOT NULL,
+    distro_version TEXT,
+    package_manager TEXT NOT NULL
+);
+CREATE TABLE installed_packages (
+    audit_id INTEGER NOT NULL REFERENCES package_inventories(audit_id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    version TEXT NOT NULL,
+    architecture TEXT NOT NULL,
+    PRIMARY KEY (audit_id, name, architecture, version)
+);
+CREATE INDEX installed_packages_by_name ON installed_packages (name, audit_id);
+PRAGMA user_version = 2;
+";
+
 fn prepare_database_path(path: &Path) -> io::Result<()> {
     let parent = path
         .parent()
@@ -56,17 +74,26 @@ fn prepare_database_path(path: &Path) -> io::Result<()> {
     }
 }
 
-pub(super) fn save_audit(path: &Path, report: &Report) -> Result<i64, Box<dyn Error>> {
-    let scanned_at = i64::try_from(report.scanned_at_unix_seconds)?;
+pub(super) fn save_audit(path: &Path, audit: &InventoryReport) -> Result<i64, Box<dyn Error>> {
     prepare_database_path(path)?;
     let mut db = Connection::open(path)?;
     db.busy_timeout(Duration::from_secs(10))?;
     db.pragma_update(None, "foreign_keys", true)?;
 
+    store_audit(&mut db, audit)
+}
+
+fn store_audit(db: &mut Connection, audit: &InventoryReport) -> Result<i64, Box<dyn Error>> {
+    let report = &audit.report;
+    let scanned_at = i64::try_from(report.scanned_at_unix_seconds)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     match tx.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))? {
-        0 => tx.execute_batch(SCHEMA)?,
-        1 => {}
+        0 => {
+            tx.execute_batch(SCHEMA_V1)?;
+            tx.execute_batch(MIGRATION_V2)?;
+        }
+        1 => tx.execute_batch(MIGRATION_V2)?,
+        2 => {}
         version => {
             return Err(
                 io::Error::other(format!("unsupported database schema version {version}")).into(),
@@ -121,6 +148,111 @@ pub(super) fn save_audit(path: &Path, report: &Report) -> Result<i64, Box<dyn Er
             insert.execute(params![audit_id, check.name, status, check.detail])?;
         }
     }
+    if let Some(inventory) = &audit.package_inventory {
+        insert_inventory(&tx, audit_id, inventory)?;
+    }
     tx.commit()?;
     Ok(audit_id)
+}
+
+fn insert_inventory(
+    db: &Connection,
+    audit_id: i64,
+    inventory: &PackageInventory,
+) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO package_inventories (audit_id, distro_id, distro_version, package_manager)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![
+            audit_id,
+            inventory.distro_id,
+            inventory.distro_version,
+            inventory.package_manager
+        ],
+    )?;
+    let mut insert = db.prepare(
+        "INSERT INTO installed_packages (audit_id, name, version, architecture)
+         VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    for package in &inventory.packages {
+        insert.execute(params![
+            audit_id,
+            package.name,
+            package.version,
+            package.architecture
+        ])?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SCHEMA_V1, store_audit};
+    use defenderemus_core::{InstalledPackage, InventoryReport, PackageInventory, Report};
+    use rusqlite::Connection;
+
+    #[test]
+    fn migrates_existing_audits_and_preserves_multiple_package_versions()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut db = Connection::open_in_memory()?;
+        db.pragma_update(None, "foreign_keys", true)?;
+        db.execute_batch(SCHEMA_V1)?;
+        db.execute(
+            "INSERT INTO audits (id, report_schema_version, scanned_at_unix_seconds, os)
+             VALUES (1, 1, 100, 'linux')",
+            [],
+        )?;
+        let mut audit = InventoryReport {
+            report: Report {
+                schema_version: 2,
+                scanned_at_unix_seconds: 200,
+                hostname: None,
+                os: "linux",
+                findings: vec![],
+                checks: vec![],
+            },
+            package_inventory: Some(PackageInventory {
+                distro_id: "fedora".to_owned(),
+                distro_version: Some("45".to_owned()),
+                package_manager: "rpm",
+                packages: ["6.18.1-1.fc45", "6.18.2-1.fc45"]
+                    .into_iter()
+                    .map(|version| InstalledPackage {
+                        name: "kernel".to_owned(),
+                        version: version.to_owned(),
+                        architecture: "x86_64".to_owned(),
+                    })
+                    .collect(),
+            }),
+        };
+
+        let new_id = store_audit(&mut db, &audit)?;
+        assert_eq!(new_id, 2);
+        assert_eq!(
+            db.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))?,
+            2
+        );
+        let versions = db
+            .prepare("SELECT version FROM installed_packages WHERE audit_id = ?1 ORDER BY version")?
+            .query_map([new_id], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(versions, ["6.18.1-1.fc45", "6.18.2-1.fc45"]);
+        let old_version = db.query_row(
+            "SELECT report_schema_version FROM audits WHERE id = 1",
+            [],
+            |row| row.get::<_, u32>(0),
+        )?;
+        assert_eq!(old_version, 1);
+
+        // An unavailable inventory still has an audit row and no inventory row.
+        audit.package_inventory = None;
+        let unavailable_id = store_audit(&mut db, &audit)?;
+        let snapshots: u32 = db.query_row(
+            "SELECT count(*) FROM package_inventories WHERE audit_id IN (1, ?1)",
+            [unavailable_id],
+            |row| row.get(0),
+        )?;
+        assert_eq!(snapshots, 0);
+        Ok(())
+    }
 }

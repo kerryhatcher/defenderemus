@@ -1,7 +1,7 @@
 mod storage;
 
 use clap::{Parser, Subcommand};
-use defenderemus_core::audit_localhost_with_ssh;
+use defenderemus_core::audit_localhost_with_inventory;
 use std::{
     env,
     io::{self, Write},
@@ -55,9 +55,9 @@ fn execute(cli: Cli) -> io::Result<()> {
         json,
     } = cli.command;
     let directory = report_dir.map_or_else(default_report_dir, Ok)?;
-    let report = audit_localhost_with_ssh(&tls_port, &ssh_port)?;
+    let audit = audit_localhost_with_inventory(&tls_port, &ssh_port)?;
     let path = directory.join("defenderemus.sqlite3");
-    let audit_id = storage::save_audit(&path, &report).map_err(|error| {
+    let audit_id = storage::save_audit(&path, &audit).map_err(|error| {
         io::Error::other(format!(
             "could not save audit to {}: {error}",
             path.display()
@@ -65,9 +65,10 @@ fn execute(cli: Cli) -> io::Result<()> {
     })?;
     let mut stdout = io::stdout().lock();
     if json {
-        serde_json::to_writer_pretty(&mut stdout, &report)?;
+        serde_json::to_writer_pretty(&mut stdout, &audit)?;
         writeln!(stdout)?;
     } else {
+        let report = audit.report;
         writeln!(
             stdout,
             "Saved {} findings in audit {audit_id} to {}",
