@@ -1,5 +1,5 @@
 use defenderemus_core::{CheckStatus, FindingKind, InventoryReport, PackageInventory};
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use std::{error::Error, fs, io, path::Path, time::Duration};
 
 pub(super) const SCHEMA_V1: &str = "
@@ -50,6 +50,47 @@ CREATE INDEX installed_packages_by_name ON installed_packages (name, audit_id);
 PRAGMA user_version = 2;
 ";
 
+const MIGRATION_V3: &str = "
+CREATE TABLE triage_events (
+    id INTEGER PRIMARY KEY,
+    audit_id INTEGER NOT NULL,
+    finding_id TEXT NOT NULL,
+    recorded_at_unix_seconds INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('open', 'in_progress', 'resolved', 'accepted_risk')),
+    note TEXT NOT NULL,
+    FOREIGN KEY (audit_id, finding_id) REFERENCES findings(audit_id, finding_id)
+);
+CREATE INDEX triage_events_by_finding ON triage_events (finding_id, id);
+PRAGMA user_version = 3;
+";
+
+pub(super) const CURRENT_SCHEMA: u32 = 3;
+
+pub(super) fn migrate(tx: &rusqlite::Transaction<'_>) -> io::Result<()> {
+    let version: u32 = tx
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(io::Error::other)?;
+    if version > CURRENT_SCHEMA {
+        return Err(io::Error::other(format!(
+            "unsupported database schema version {version}"
+        )));
+    }
+    for migration in [SCHEMA_V1, MIGRATION_V2, MIGRATION_V3]
+        .into_iter()
+        .skip(version as usize)
+    {
+        tx.execute_batch(migration).map_err(io::Error::other)?;
+    }
+    Ok(())
+}
+
+pub(super) fn open_writer(path: &Path) -> rusqlite::Result<Connection> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    db.busy_timeout(Duration::from_secs(10))?;
+    db.pragma_update(None, "foreign_keys", true)?;
+    Ok(db)
+}
+
 fn prepare_database_path(path: &Path) -> io::Result<()> {
     let parent = path
         .parent()
@@ -76,9 +117,7 @@ fn prepare_database_path(path: &Path) -> io::Result<()> {
 
 pub(super) fn save_audit(path: &Path, audit: &InventoryReport) -> Result<i64, Box<dyn Error>> {
     prepare_database_path(path)?;
-    let mut db = Connection::open(path)?;
-    db.busy_timeout(Duration::from_secs(10))?;
-    db.pragma_update(None, "foreign_keys", true)?;
+    let mut db = open_writer(path)?;
 
     store_audit(&mut db, audit)
 }
@@ -87,19 +126,7 @@ fn store_audit(db: &mut Connection, audit: &InventoryReport) -> Result<i64, Box<
     let report = &audit.report;
     let scanned_at = i64::try_from(report.scanned_at_unix_seconds)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    match tx.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))? {
-        0 => {
-            tx.execute_batch(SCHEMA_V1)?;
-            tx.execute_batch(MIGRATION_V2)?;
-        }
-        1 => tx.execute_batch(MIGRATION_V2)?,
-        2 => {}
-        version => {
-            return Err(
-                io::Error::other(format!("unsupported database schema version {version}")).into(),
-            );
-        }
-    }
+    migrate(&tx)?;
 
     tx.execute(
         "INSERT INTO audits (report_schema_version, scanned_at_unix_seconds, hostname, os)
@@ -230,7 +257,7 @@ mod tests {
         assert_eq!(new_id, 2);
         assert_eq!(
             db.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))?,
-            2
+            super::CURRENT_SCHEMA
         );
         let versions = db
             .prepare("SELECT version FROM installed_packages WHERE audit_id = ?1 ORDER BY version")?

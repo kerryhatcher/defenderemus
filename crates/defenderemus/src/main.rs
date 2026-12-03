@@ -108,6 +108,24 @@ enum AuditCommand {
         name_prefix: Option<String>,
     },
 
+    /// Record a mitigation decision for a saved finding.
+    FindingTriage {
+        /// Finding ID displayed by finding-list.
+        finding_id: String,
+
+        /// Stored audit ID where the finding was observed. Defaults to the newest audit.
+        #[arg(long)]
+        audit_id: Option<NonZeroI64>,
+
+        /// Decision to record for the finding.
+        #[arg(long, value_enum)]
+        status: history::triage::Status,
+
+        /// Why this decision was made.
+        #[arg(long)]
+        note: String,
+    },
+
     /// Audit this Linux host and save a mitigation report.
     #[command(name = "audit-localhost")]
     Run {
@@ -138,29 +156,8 @@ fn execute(cli: Cli) -> io::Result<()> {
     let path = directory.join("defenderemus.sqlite3");
     match cli.command {
         AuditCommand::List { limit, json } => {
-            let db = history::open(&path).map_err(io::Error::other)?;
-            let audits = history::list(&db, limit.get()).map_err(io::Error::other)?;
-            let mut stdout = io::stdout().lock();
-            if json {
-                write_json(&mut stdout, &audits)
-            } else {
-                writeln!(stdout, "AUDIT  UNIX TIME   HOST  FINDINGS")?;
-                for audit in audits {
-                    writeln!(
-                        stdout,
-                        "{}  {}  {}  {}",
-                        audit.id,
-                        audit.scanned_at_unix_seconds,
-                        audit
-                            .hostname
-                            .as_deref()
-                            .unwrap_or("unknown")
-                            .escape_debug(),
-                        audit.finding_count,
-                    )?;
-                }
-                Ok(())
-            }
+            let db = history::open(&path)?;
+            history::print_list(&db, limit.get(), json, &mut io::stdout().lock())
         }
         AuditCommand::Show { audit_id } => {
             let db = history::open(&path)?;
@@ -221,6 +218,19 @@ fn execute(cli: Cli) -> io::Result<()> {
                 &mut io::stdout().lock(),
             )
         }
+        AuditCommand::FindingTriage {
+            finding_id,
+            audit_id,
+            status,
+            note,
+        } => history::triage::print_record(
+            &path,
+            audit_id.map(NonZeroI64::get),
+            &finding_id,
+            status,
+            &note,
+            &mut io::stdout().lock(),
+        ),
         AuditCommand::Run {
             tls_port,
             ssh_port,

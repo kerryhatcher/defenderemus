@@ -59,8 +59,8 @@ the inventory cannot run. Check the `installed_package_inventory` outcome
 before comparing snapshots. A partial collection is reported as inconclusive.
 Snapshots cover the native package database. Repository origin, manually
 installed binaries, application dependency scans, and CVE matching are outside
-this inventory. The next audit upgrades an existing SQLite database to schema
-2 and preserves its history. Earlier audits have no package snapshot. Back up
+this inventory. The next audit upgrades an existing SQLite database to the current
+schema and preserves its history. Earlier audits have no package snapshot. Back up
 the database before upgrading if you need to keep using a CLI that expects
 schema 1.
 
@@ -92,6 +92,10 @@ Use `--kind update-available` to focus on candidate updates.
 Use `defenderemus finding-diff OLD_ID NEW_ID` to see new, changed, and
 unobserved findings alongside gaps in the later audit. An unobserved finding
 still needs verification before you close it.
+
+Record a decision with `defenderemus finding-triage FINDING_ID --status in-progress --note "Patch scheduled"`.
+Use `--audit-id` to reference an earlier observation. Each decision is appended
+with its note, time, and source audit. Historical observations are preserved.
 
 ## Verify on each distribution
 

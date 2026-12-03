@@ -1,10 +1,15 @@
 pub(super) mod mitigation;
 pub(super) mod packages;
+pub(super) mod triage;
 
 use defenderemus_core::InstalledPackage;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
-use std::{io, path::Path, time::Duration};
+use std::{
+    io::{self, Write},
+    path::Path,
+    time::Duration,
+};
 
 pub(super) fn open(path: &Path) -> io::Result<Connection> {
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -14,7 +19,7 @@ pub(super) fn open(path: &Path) -> io::Result<Connection> {
     let version = db
         .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
         .map_err(io::Error::other)?;
-    if !matches!(version, 1 | 2) {
+    if !(1..=crate::storage::CURRENT_SCHEMA).contains(&version) {
         return Err(io::Error::other(format!(
             "unsupported database schema version {version}"
         )));
@@ -46,6 +51,34 @@ pub(super) fn list(db: &Connection, limit: u32) -> rusqlite::Result<Vec<AuditSum
             })
         })?
         .collect()
+}
+
+pub(super) fn print_list(
+    db: &Connection,
+    limit: u32,
+    json: bool,
+    output: &mut impl Write,
+) -> io::Result<()> {
+    let audits = list(db, limit).map_err(io::Error::other)?;
+    if json {
+        return crate::write_json(output, &audits);
+    }
+    writeln!(output, "AUDIT  UNIX TIME   HOST  FINDINGS")?;
+    for audit in audits {
+        writeln!(
+            output,
+            "{}  {}  {}  {}",
+            audit.id,
+            audit.scanned_at_unix_seconds,
+            audit
+                .hostname
+                .as_deref()
+                .unwrap_or("unknown")
+                .escape_debug(),
+            audit.finding_count,
+        )?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Serialize)]
