@@ -86,6 +86,7 @@ Use `--audit-id` to select an earlier snapshot.
 Compare two complete snapshots with `defenderemus package-diff OLD_ID NEW_ID`.
 The command requires matching host and inventory scope and preserves parallel
 installed versions of a package.
+Export inventory and its collection status with `defenderemus package-export --audit-id AUDIT_ID > packages.csv`.
 Review saved findings and suggested mitigations with `defenderemus finding-list`.
 Use `--kind update-available` to focus on candidate updates.
 Use `defenderemus finding-diff OLD_ID NEW_ID` to see new, changed, and

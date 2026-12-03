@@ -97,6 +97,17 @@ enum AuditCommand {
         json: bool,
     },
 
+    /// Export installed packages and inventory provenance as CSV.
+    PackageExport {
+        /// Stored audit ID. Defaults to the newest audit.
+        #[arg(long)]
+        audit_id: Option<NonZeroI64>,
+
+        /// Export only packages whose names begin with this prefix.
+        #[arg(long)]
+        name_prefix: Option<String>,
+    },
+
     /// Audit this Linux host and save a mitigation report.
     #[command(name = "audit-localhost")]
     Run {
@@ -195,6 +206,18 @@ fn execute(cli: Cli) -> io::Result<()> {
                 from.get(),
                 to.get(),
                 json,
+                &mut io::stdout().lock(),
+            )
+        }
+        AuditCommand::PackageExport {
+            audit_id,
+            name_prefix,
+        } => {
+            let db = history::open(&path)?;
+            history::packages::export_csv(
+                &db,
+                audit_id.map(NonZeroI64::get),
+                name_prefix.as_deref(),
                 &mut io::stdout().lock(),
             )
         }

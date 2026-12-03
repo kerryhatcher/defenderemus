@@ -90,7 +90,7 @@ pub(in crate::history) fn fixture() -> rusqlite::Result<Connection> {
 
 #[cfg(test)]
 mod tests {
-    use super::{compare, fixture, load};
+    use super::{compare, export_csv, fixture, load, write_csv_row};
 
     #[test]
     fn filters_packages_and_preserves_audit_and_coverage() -> Result<(), Box<dyn std::error::Error>>
@@ -138,6 +138,26 @@ mod tests {
             [],
         )?;
         assert!(compare(&db, 1, 2).is_err());
+        Ok(())
+    }
+    #[test]
+    fn csv_preserves_filter_provenance_and_quoted_fields() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let mut output = Vec::new();
+        write_csv_row(&mut output, ["a,b", "a\"b", "a\nb"])?;
+        assert_eq!(
+            String::from_utf8(output)?,
+            "\"a,b\",\"a\"\"b\",\"a\nb\"\r\n"
+        );
+
+        let db = fixture()?;
+        let mut output = Vec::new();
+        export_csv(&db, Some(2), Some("openssl"), &mut output)?;
+        let output = String::from_utf8(output)?;
+        assert_eq!(output.lines().count(), 3);
+        assert!(output.contains(
+            "\"2\",\"completed\",\"fedora\",\"45\",\"rpm\",\"openssl\",\"1:3.5-1\",\"x86_64\""
+        ));
         Ok(())
     }
 }
@@ -244,4 +264,49 @@ pub(crate) fn print_diff(
         )?;
     }
     Ok(())
+}
+
+pub(crate) fn export_csv(
+    db: &Connection,
+    audit_id: Option<i64>,
+    prefix: Option<&str>,
+    output: &mut impl Write,
+) -> io::Result<()> {
+    let list = load(db, audit_id, prefix)?;
+    let audit_id = list.audit_id.to_string();
+    let status = list.inventory_status.as_deref().unwrap_or("unknown");
+    let scope = list.inventory.scope;
+    write!(
+        output,
+        "audit_id,inventory_status,distro_id,distro_version,package_manager,name,version,architecture\r\n"
+    )?;
+    for package in list.inventory.packages {
+        write_csv_row(
+            output,
+            [
+                &audit_id,
+                status,
+                &scope.distro_id,
+                scope.distro_version.as_deref().unwrap_or(""),
+                &scope.package_manager,
+                &package.name,
+                &package.version,
+                &package.architecture,
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+fn write_csv_row(
+    output: &mut impl Write,
+    fields: impl IntoIterator<Item = impl AsRef<str>>,
+) -> io::Result<()> {
+    for (index, field) in fields.into_iter().enumerate() {
+        if index > 0 {
+            write!(output, ",")?;
+        }
+        write!(output, "\"{}\"", field.as_ref().replace('"', "\"\""))?;
+    }
+    write!(output, "\r\n")
 }
