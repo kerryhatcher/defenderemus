@@ -1,2 +1,78 @@
 # defenderemus
 ut ad hoc defenderemus
+
+Defenderemus is a toolkit for network defenders to identify and track software
+updates and configuration changes. The Cargo workspace requires Rust 1.85 or
+newer and contains two crates.
+
+- `defenderemus` provides the command-line interface.
+- `defenderemus-core` exposes the audit and its structured report types.
+
+## Audit the local host
+
+```sh
+cargo run --locked -- audit-localhost
+cargo run --locked -- audit-localhost --ssh-port 2222 --tls-port 443 --json
+```
+
+The Linux audit follows actions 1, 2, and 5 of
+[NSA advisory PP-26-4956](docs/immediate-actions-to-push-toward-post-quantum.md).
+
+- It uses `ss` to flag TCP listeners on common SSH and TLS ports for inventory
+  review. The port is a hint. Confirm the service, owner, exposure, and protocol.
+- On SSH port 22 by default, it records the running server's advertised
+  software version, key exchanges, host-key algorithms, ciphers, and MACs on
+  IPv4 and IPv6 loopback. Use repeatable `--ssh-port` options for other ports.
+  The OpenSSH client stops before user authentication. The audit flags selected
+  legacy algorithms and offers without a recognized hybrid post-quantum key
+  exchange for review. Version banners are inventory evidence and can differ
+  from package versions. SSH offers cover settings visible to the loopback
+  client, including available host-key types. Authentication policy and host
+  certificate trust are outside the check.
+- It chooses package checks by `os-release` ID. Fedora uses cached DNF5
+  metadata, and Ubuntu and Debian use an APT upgrade simulation. Cache age,
+  excluded packages, and APT dependency changes can affect coverage.
+  SteamOS inventories installed crypto packages through pacman and directs
+  operators to Steam's Software Updates screen for image update status.
+  Other Linux distributions still get listener and protocol checks.
+- With `--tls-port`, it uses OpenSSL to attempt TLS 1.3 on IPv4 and IPv6 loopback
+  and tries TLS 1.2 if TLS 1.3 was not observed. Only a positive TLS 1.2
+  negotiation paired with an unobserved TLS 1.3 negotiation produces a finding.
+  The probe uses the default virtual host and does not validate certificate
+  trust, verify a PQC profile, or test every supported protocol.
+
+The audit requires no elevated privileges. It uses `/usr/bin/timeout` to bound
+external checks and records unavailable or inconclusive checks in the report.
+It neither installs updates nor refreshes package metadata.
+
+Each run saves an audit, its findings, and its check outcomes to
+`~/.defenderemus/defenderemus.sqlite3`. Use `--report-dir` to put the database
+in another directory. `--json` still prints the current report to stdout.
+Compare finding IDs across audits for the same host. A missing finding can
+reflect a coverage gap, so confirm mitigation before closing it. A completed
+audit exits successfully even if it contains findings.
+
+`~/.defenderemus/config.toml` is reserved for future settings.
+
+
+## Verify on each distribution
+
+Run the same `audit-localhost --json` command on each target OS and check the
+`distro`, package, and `loopback_ssh` results. These fixture tests can also run
+on any build host, without the target distribution or its package manager.
+
+```sh
+cargo test --locked -p defenderemus-core fedora
+cargo test --locked -p defenderemus-core ubuntu
+cargo test --locked -p defenderemus-core steamos
+cargo test --locked -p defenderemus-core linux::ssh
+```
+
+See [sources](docs/sources.md) for the advisory, platform references, and
+threat intelligence links.
+
+## License
+
+Copyright (c) 2026 Kerry Hatcher.
+
+Defenderemus is licensed under the [GNU Affero General Public License, version 3](LICENSE).

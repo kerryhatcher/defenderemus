@@ -1,0 +1,15 @@
+[package]
+name = "defenderemus-core"
+description = "Shared local audit logic and mitigation report types"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[lints]
+workspace = true
