@@ -40,6 +40,7 @@
 
 - [Wiz Open Cloud Vulnerability and Security Issue Database (Open CVDB)](https://github.com/wiz-sec/open-cvdb)
 - [Wiz Cloud Threat Landscape RSS feed](https://www.wiz.io/api/feed/cloud-threat-landscape/rss.xml)
+- [Rust crates.io blog RSS feed](https://blog.rust-lang.org/tags/crates-io/feed.xml)
 - [NIST National Vulnerability Database API](https://nvd.nist.gov/developers/vulnerabilities)
 - [Official CVE List in CVE JSON 5 format](https://github.com/CVEProject/cvelistv5)
 - [Open Source Vulnerabilities (OSV) database and service](https://github.com/google/osv.dev)
