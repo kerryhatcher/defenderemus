@@ -1,0 +1,6 @@
+/.github/ @kerryhatcher
+/.cargo/ @kerryhatcher
+/deny.toml @kerryhatcher
+/release-plz.toml @kerryhatcher
+/SECURITY.md @kerryhatcher
+/crates/defenderemus-core/src/linux/ssh.rs @kerryhatcher

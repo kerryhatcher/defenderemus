@@ -2,8 +2,7 @@
 ut ad hoc defenderemus
 
 Defenderemus is a toolkit for network defenders to identify and track software
-updates and configuration changes. The Cargo workspace requires Rust 1.85 or
-newer and contains two crates.
+updates and configuration changes. The Cargo workspace contains two crates.
 
 - `defenderemus` provides the command-line interface.
 - `defenderemus-core` exposes the audit and its structured report types.
@@ -70,6 +69,42 @@ cargo test --locked -p defenderemus-core linux::ssh
 
 See [sources](docs/sources.md) for the advisory, platform references, and
 threat intelligence links.
+
+## Development and CI
+
+The project targets [Rusty Dev maturity level 2](https://github.com/kerryhatcher/rusty-dev).
+The development toolchain is pinned in `rust-toolchain.toml`. The CLI supports
+Rust 1.98 and newer, following the N−2 policy. The shared library supports Rust
+1.85 and newer, the Edition 2024 minimum. CI tests those minimums separately.
+Runtime audits require Linux. The test matrix also checks builds and
+platform-independent behavior on macOS and Windows.
+
+Install `just`, `cargo-nextest`, `cargo-deny`, `cargo-audit`, `actionlint`,
+`zizmor`, and `bessemer` to run the local checks.
+
+```sh
+rustup toolchain install 1.85.0 1.98.0 --profile minimal
+just ci
+```
+
+Use the pinned development Cargo for dependency updates. It enforces the
+seven-day minimum publication age in `.cargo/config.toml`. The older MSRV
+jobs build from the committed lockfile.
+
+## Repository and release setup
+
+In GitHub, enable private vulnerability reporting and require the CI, SemVer,
+and PR title checks on `main` before enabling release automation. Configure
+squash merges to use the pull request title as the default commit message.
+If you use a merge queue, require checks on the pull request before queueing.
+
+The Release workflow is opt-in. Configure the GitHub App with Contents and
+Pull requests write access and set `RELEASE_APP_CLIENT_ID` and
+`RELEASE_APP_PRIVATE_KEY`. Register `release.yml` as a crates.io Trusted
+Publisher for both crates with the GitHub environment `release`. After
+configuring the environment and branch rules, set the repository variable
+`RELEASE_ENABLED` to `true`. Release-plz then opens version and changelog
+pull requests and publishes after those pull requests merge.
 
 ## License
 

@@ -1,0 +1,14 @@
+[workspace]
+release_always = false
+dependencies_update = false
+changelog_update = true
+semver_check = true
+pr_name = "chore(release): publish v{{ version }}"
+
+[[package]]
+name = "defenderemus"
+version_group = "defenderemus"
+
+[[package]]
+name = "defenderemus-core"
+version_group = "defenderemus"
