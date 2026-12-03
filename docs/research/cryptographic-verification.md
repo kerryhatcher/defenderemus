@@ -18,7 +18,7 @@ This is the closest Rust comparison for Defenderemus's PQC work. Use its output 
 
 testssl.sh is a Bash command-line program for checking TLS services, including STARTTLS endpoints. It combines socket-based checks with OpenSSL and reports findings such as supported protocols, cipher suites, and certificate observations. It supports JSON, CSV, and HTML output. The upstream documentation calls out checks that cannot run when the client environment lacks a capability. [testssl.sh source](https://github.com/testssl/testssl.sh) · [testssl.sh project documentation](https://testssl.sh/)
 
-Use its protocol and certificate inventory as a reference for the scope of a TLS result. Defenderemus currently tests TLS 1.3 on a requested loopback port and tries TLS 1.2 when TLS 1.3 was not observed. A broader report should distinguish default and named virtual hosts, direct TLS and STARTTLS, protocol negotiation, and certificate validation. Missing probe capabilities should produce a coverage result. [Defenderemus TLS check](../../README.md#audit-the-local-host) · [testssl.sh supported services](https://testssl.sh/)
+Use its protocol and certificate inventory as a reference for the scope of a TLS result. Defenderemus currently tests TLS 1.3 on a requested loopback port and tries TLS 1.2 when TLS 1.3 was not observed. A broader report should distinguish default and named virtual hosts, direct TLS and STARTTLS, protocol negotiation, and certificate validation. Missing probe capabilities should produce a coverage result. [Defenderemus TLS check](../usage.md#audit-the-local-host) · [testssl.sh supported services](https://testssl.sh/)
 
 ## CBOMkit
 

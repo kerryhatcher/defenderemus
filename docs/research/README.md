@@ -20,7 +20,7 @@ Research date: December 3, 2026. This comparison uses upstream documentation and
 
 ## Implications for Defenderemus
 
-Defenderemus already records individual Linux audits in SQLite, checks cached package updates by distribution, and probes SSH/TLS on loopback. The comparisons suggest three extensions that fit its current scope. [Defenderemus audit behavior](../../README.md#audit-the-local-host)
+Defenderemus already records individual Linux audits in SQLite, checks cached package updates by distribution, and probes SSH/TLS on loopback. The comparisons suggest three extensions that fit its current scope. [Defenderemus audit behavior](../usage.md#audit-the-local-host)
 
 1. Keep package collection and advisory matching independent. Record the installed package name, full native version, architecture, distribution release, and package origin where available. That inventory can be checked again when an advisory feed changes. Start with vendor advisories for OS packages and use OSV for supported application ecosystems. [Grype matching design](https://oss.anchore.com/docs/architecture/grype/) · [Trivy advisory source selection](https://trivy.dev/docs/latest/guide/scanner/vulnerability/)
 2. Preserve the type of evidence. An update candidate, a matched CVE, a policy failure, an offered algorithm, and a negotiated algorithm support different decisions. Store collector version, advisory or rule version, freshness, check coverage, and evidence with each finding. A skipped check or stale feed should leave an existing issue unresolved. [osquery differential reporting](https://osquery.readthedocs.io/en/stable/deployment/logging/) · [OpenSCAP results](https://github.com/OpenSCAP/openscap/blob/main/docs/manual/manual.adoc)

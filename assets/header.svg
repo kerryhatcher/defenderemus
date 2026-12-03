@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 224" role="img" aria-labelledby="title description">
+  <title id="title">Defenderemus</title>
+  <desc id="description">A terminal prompt and the Defenderemus wordmark on a midnight background.</desc>
+  <rect width="1120" height="224" rx="24" fill="#0F172A"/>
+  <path d="M928 0v52h72v68h120M976 224v-50h64v-54" fill="none" stroke="#475569" stroke-opacity=".38" stroke-width="2"/>
+  <circle cx="928" cy="52" r="4" fill="#4338CA"/>
+  <circle cx="1040" cy="174" r="4" fill="#4338CA"/>
+  <g transform="translate(72 68)">
+    <rect width="88" height="88" rx="20" fill="#4338CA"/>
+    <path d="m26 30 15 14-15 14m23 0h15" fill="none" stroke="#F8FAFC" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, sans-serif">
+    <text x="190" y="112" fill="#F8FAFC" font-size="54" font-weight="700">Defenderemus</text>
+    <text x="192" y="149" fill="#CBD5E1" font-size="22">Linux and LAN auditing</text>
+  </g>
+</svg>

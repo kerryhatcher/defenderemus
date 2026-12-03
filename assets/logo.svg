@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 308 72" role="img" aria-labelledby="title">
+  <title id="title">Defenderemus</title>
+  <rect width="308" height="72" rx="16" fill="#0F172A"/>
+  <rect x="12" y="12" width="48" height="48" rx="11" fill="#4338CA"/>
+  <path d="m26 28 8 8-8 8m13 0h8" fill="none" stroke="#F8FAFC" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="75" y="46" fill="#F8FAFC" font-family="system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="28" font-weight="700">Defenderemus</text>
+</svg>
