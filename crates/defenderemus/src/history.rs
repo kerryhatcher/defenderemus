@@ -1,6 +1,7 @@
 pub(super) mod mitigation;
 pub(super) mod packages;
 pub(super) mod triage;
+pub(super) mod verify;
 
 use defenderemus_core::InstalledPackage;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};

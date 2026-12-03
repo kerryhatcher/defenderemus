@@ -144,6 +144,13 @@ enum AuditCommand {
         json: bool,
     },
 
+    /// Verify that the audit database is intact and correctly linked.
+    VerifyDb {
+        /// Write verification results as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+
     /// Audit this Linux host and save a mitigation report.
     #[command(name = "audit-localhost")]
     Run {
@@ -259,6 +266,9 @@ fn execute(cli: Cli) -> io::Result<()> {
                 json,
                 &mut stdout,
             )
+        }
+        AuditCommand::VerifyDb { json } => {
+            history::verify::print(&history::open(&path)?, json, &mut stdout)
         }
         AuditCommand::Run {
             tls_port,

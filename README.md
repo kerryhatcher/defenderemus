@@ -98,6 +98,8 @@ Use `--audit-id` to reference an earlier observation. Each decision is appended
 with its note, time, and source audit. Historical observations are preserved.
 Review those decisions with `defenderemus triage-history [FINDING_ID]`. Use
 `--latest-only` for current decisions or `--audit-id` to select a stored host.
+Check the SQLite database and its audit references with `defenderemus verify-db`.
+A failed verification exits with status 1. Use `--json` for structured results.
 
 ## Verify on each distribution
 
