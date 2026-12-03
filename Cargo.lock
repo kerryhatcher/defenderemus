@@ -121,6 +121,7 @@ dependencies = [
  "clap",
  "defenderemus-core",
  "rusqlite",
+ "serde",
  "serde_json",
 ]
 

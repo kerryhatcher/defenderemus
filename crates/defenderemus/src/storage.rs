@@ -2,7 +2,7 @@ use defenderemus_core::{CheckStatus, FindingKind, InventoryReport, PackageInvent
 use rusqlite::{Connection, TransactionBehavior, params};
 use std::{error::Error, fs, io, path::Path, time::Duration};
 
-const SCHEMA_V1: &str = "
+pub(super) const SCHEMA_V1: &str = "
 CREATE TABLE audits (
     id INTEGER PRIMARY KEY,
     report_schema_version INTEGER NOT NULL,

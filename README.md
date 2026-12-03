@@ -75,6 +75,11 @@ sqlite3 "$HOME/.defenderemus/defenderemus.sqlite3" \
 `~/.defenderemus/config.toml` is reserved for future settings.
 
 
+### Audit history
+
+List recent audits and their finding counts with `defenderemus audit-list`.
+Use `--limit` to set the number of rows and `--json` for structured output.
+
 ## Verify on each distribution
 
 Run the same `audit-localhost --json` command on each target OS and check the
