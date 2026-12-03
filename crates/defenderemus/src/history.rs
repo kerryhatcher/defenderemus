@@ -1,3 +1,5 @@
+pub(super) mod packages;
+
 use defenderemus_core::InstalledPackage;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;

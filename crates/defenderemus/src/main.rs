@@ -43,6 +43,21 @@ enum AuditCommand {
         audit_id: Option<NonZeroI64>,
     },
 
+    /// List installed packages in a saved audit.
+    PackageList {
+        /// Stored audit ID. Defaults to the newest audit.
+        #[arg(long)]
+        audit_id: Option<NonZeroI64>,
+
+        /// Show only packages whose names begin with this prefix.
+        #[arg(long)]
+        name_prefix: Option<String>,
+
+        /// Write the inventory as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+
     /// Audit this Linux host and save a mitigation report.
     #[command(name = "audit-localhost")]
     Run {
@@ -101,6 +116,20 @@ fn execute(cli: Cli) -> io::Result<()> {
             let db = history::open(&path)?;
             let audit = history::show(&db, audit_id.map(NonZeroI64::get))?;
             write_json(&mut io::stdout().lock(), &audit)
+        }
+        AuditCommand::PackageList {
+            audit_id,
+            name_prefix,
+            json,
+        } => {
+            let db = history::open(&path)?;
+            history::packages::print_list(
+                &db,
+                audit_id.map(NonZeroI64::get),
+                name_prefix.as_deref(),
+                json,
+                &mut io::stdout().lock(),
+            )
         }
         AuditCommand::Run {
             tls_port,

@@ -32,7 +32,7 @@ CREATE INDEX checks_by_audit ON checks (audit_id);
 PRAGMA user_version = 1;
 ";
 
-const MIGRATION_V2: &str = "
+pub(super) const MIGRATION_V2: &str = "
 CREATE TABLE package_inventories (
     audit_id INTEGER PRIMARY KEY REFERENCES audits(id) ON DELETE CASCADE,
     distro_id TEXT NOT NULL,
