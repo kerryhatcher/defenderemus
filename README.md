@@ -96,6 +96,8 @@ still needs verification before you close it.
 Record a decision with `defenderemus finding-triage FINDING_ID --status in-progress --note "Patch scheduled"`.
 Use `--audit-id` to reference an earlier observation. Each decision is appended
 with its note, time, and source audit. Historical observations are preserved.
+Review those decisions with `defenderemus triage-history [FINDING_ID]`. Use
+`--latest-only` for current decisions or `--audit-id` to select a stored host.
 
 ## Verify on each distribution
 

@@ -126,6 +126,24 @@ enum AuditCommand {
         note: String,
     },
 
+    /// Read mitigation decisions for a recorded host.
+    TriageHistory {
+        /// Finding ID to filter on. Defaults to all findings.
+        finding_id: Option<String>,
+
+        /// Audit ID identifying the host. Defaults to the newest audit.
+        #[arg(long)]
+        audit_id: Option<NonZeroI64>,
+
+        /// Show only the latest decision per finding.
+        #[arg(long)]
+        latest_only: bool,
+
+        /// Write triage decisions as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+
     /// Audit this Linux host and save a mitigation report.
     #[command(name = "audit-localhost")]
     Run {
@@ -154,15 +172,16 @@ fn default_report_dir() -> io::Result<PathBuf> {
 fn execute(cli: Cli) -> io::Result<()> {
     let directory = cli.report_dir.map_or_else(default_report_dir, Ok)?;
     let path = directory.join("defenderemus.sqlite3");
+    let mut stdout = io::stdout().lock();
     match cli.command {
         AuditCommand::List { limit, json } => {
             let db = history::open(&path)?;
-            history::print_list(&db, limit.get(), json, &mut io::stdout().lock())
+            history::print_list(&db, limit.get(), json, &mut stdout)
         }
         AuditCommand::Show { audit_id } => {
             let db = history::open(&path)?;
             let audit = history::show(&db, audit_id.map(NonZeroI64::get))?;
-            write_json(&mut io::stdout().lock(), &audit)
+            write_json(&mut stdout, &audit)
         }
         AuditCommand::PackageList {
             audit_id,
@@ -175,12 +194,12 @@ fn execute(cli: Cli) -> io::Result<()> {
                 audit_id.map(NonZeroI64::get),
                 name_prefix.as_deref(),
                 json,
-                &mut io::stdout().lock(),
+                &mut stdout,
             )
         }
         AuditCommand::PackageDiff { from, to, json } => {
             let db = history::open(&path)?;
-            history::packages::print_diff(&db, from.get(), to.get(), json, &mut io::stdout().lock())
+            history::packages::print_diff(&db, from.get(), to.get(), json, &mut stdout)
         }
         AuditCommand::FindingList {
             audit_id,
@@ -193,18 +212,12 @@ fn execute(cli: Cli) -> io::Result<()> {
                 audit_id.map(NonZeroI64::get),
                 kind,
                 json,
-                &mut io::stdout().lock(),
+                &mut stdout,
             )
         }
         AuditCommand::FindingDiff { from, to, json } => {
             let db = history::open(&path)?;
-            history::mitigation::print_diff(
-                &db,
-                from.get(),
-                to.get(),
-                json,
-                &mut io::stdout().lock(),
-            )
+            history::mitigation::print_diff(&db, from.get(), to.get(), json, &mut stdout)
         }
         AuditCommand::PackageExport {
             audit_id,
@@ -215,7 +228,7 @@ fn execute(cli: Cli) -> io::Result<()> {
                 &db,
                 audit_id.map(NonZeroI64::get),
                 name_prefix.as_deref(),
-                &mut io::stdout().lock(),
+                &mut stdout,
             )
         }
         AuditCommand::FindingTriage {
@@ -229,13 +242,29 @@ fn execute(cli: Cli) -> io::Result<()> {
             &finding_id,
             status,
             &note,
-            &mut io::stdout().lock(),
+            &mut stdout,
         ),
+        AuditCommand::TriageHistory {
+            finding_id,
+            audit_id,
+            latest_only,
+            json,
+        } => {
+            let db = history::open(&path)?;
+            history::triage::print_history(
+                &db,
+                audit_id.map(NonZeroI64::get),
+                finding_id.as_deref(),
+                latest_only,
+                json,
+                &mut stdout,
+            )
+        }
         AuditCommand::Run {
             tls_port,
             ssh_port,
             json,
-        } => run_audit(&path, &tls_port, &ssh_port, json),
+        } => run_audit(&path, &tls_port, &ssh_port, json, &mut stdout),
     }
 }
 
@@ -249,6 +278,7 @@ fn run_audit(
     tls_ports: &[NonZeroU16],
     ssh_ports: &[NonZeroU16],
     json: bool,
+    stdout: &mut impl Write,
 ) -> io::Result<()> {
     let audit = audit_localhost_with_inventory(tls_ports, ssh_ports)?;
     let audit_id = storage::save_audit(path, &audit).map_err(|error| {
@@ -257,9 +287,8 @@ fn run_audit(
             path.display()
         ))
     })?;
-    let mut stdout = io::stdout().lock();
     if json {
-        write_json(&mut stdout, &audit)?;
+        write_json(stdout, &audit)?;
     } else {
         let report = audit.report;
         writeln!(

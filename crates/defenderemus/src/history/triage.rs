@@ -91,7 +91,7 @@ pub(crate) fn print_record(
 
 #[cfg(test)]
 mod tests {
-    use super::{Status, record};
+    use super::{Status, events, record};
     use crate::history::fixture;
 
     #[test]
@@ -134,4 +134,141 @@ mod tests {
         );
         Ok(())
     }
+    #[test]
+    fn triage_history_keeps_hosts_separate_and_returns_latest_decision()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut db = fixture()?;
+        assert!(events(&db, None, None, true)?.is_empty());
+        record(
+            &mut db,
+            Some(2),
+            "review:test",
+            Status::InProgress,
+            "assigned",
+        )?;
+        record(
+            &mut db,
+            Some(2),
+            "review:test",
+            Status::Resolved,
+            "verified",
+        )?;
+        db.execute_batch(
+            "INSERT INTO audits VALUES (3, 1, 100, 'other-host', 'linux');
+             INSERT INTO findings VALUES
+                (3, 'review:test', 'review', 1, 'test', 'also present', 'review');",
+        )?;
+        record(
+            &mut db,
+            Some(3),
+            "review:test",
+            Status::AcceptedRisk,
+            "different host",
+        )?;
+
+        let latest = events(&db, Some(2), Some("review:test"), true)?;
+        assert_eq!(latest.len(), 1);
+        assert_eq!(
+            latest.first().map(|event| event.status.as_str()),
+            Some("resolved")
+        );
+        assert_eq!(events(&db, Some(2), None, false)?.len(), 2);
+        let other = events(&db, None, None, false)?;
+        assert_eq!(
+            other.first().map(|event| event.note.as_str()),
+            Some("different host")
+        );
+        Ok(())
+    }
+}
+
+#[derive(serde::Serialize)]
+struct Event {
+    id: i64,
+    audit_id: i64,
+    finding_id: String,
+    recorded_at_unix_seconds: i64,
+    status: String,
+    note: String,
+}
+
+fn events(
+    db: &Connection,
+    audit_id: Option<i64>,
+    finding_id: Option<&str>,
+    latest_only: bool,
+) -> io::Result<Vec<Event>> {
+    let audit = header(db, audit_id)?;
+    let hostname = audit
+        .hostname
+        .as_deref()
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| {
+            io::Error::other("the audit has no hostname for looking up triage decisions")
+        })?;
+    let version: u32 = db
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(io::Error::other)?;
+    if version < 3 {
+        return Ok(Vec::new());
+    }
+    let mut select = db
+        .prepare(
+            "SELECT t.id, t.audit_id, t.finding_id, t.recorded_at_unix_seconds, t.status, t.note
+         FROM triage_events t JOIN audits a ON a.id = t.audit_id
+         WHERE a.hostname = ?1 AND a.os = ?2 AND (?3 IS NULL OR t.finding_id = ?3)
+         ORDER BY t.id DESC",
+        )
+        .map_err(io::Error::other)?;
+    let rows = select
+        .query_map(params![hostname, audit.os, finding_id], |row| {
+            Ok(Event {
+                id: row.get(0)?,
+                audit_id: row.get(1)?,
+                finding_id: row.get(2)?,
+                recorded_at_unix_seconds: row.get(3)?,
+                status: row.get(4)?,
+                note: row.get(5)?,
+            })
+        })
+        .map_err(io::Error::other)?;
+    let mut events = rows
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(io::Error::other)?;
+    if latest_only {
+        let mut seen = std::collections::BTreeSet::new();
+        events.retain(|event| seen.insert(event.finding_id.clone()));
+    }
+    Ok(events)
+}
+
+pub(crate) fn print_history(
+    db: &Connection,
+    audit_id: Option<i64>,
+    finding_id: Option<&str>,
+    latest_only: bool,
+    json: bool,
+    output: &mut impl Write,
+) -> io::Result<()> {
+    let events = events(db, audit_id, finding_id, latest_only)?;
+    if json {
+        return crate::write_json(output, &events);
+    }
+    if events.is_empty() {
+        return writeln!(output, "No matching triage decisions.");
+    }
+    writeln!(output, "EVENT  AUDIT  UNIX TIME  FINDING  STATUS  NOTE")?;
+    for event in events {
+        writeln!(
+            output,
+            "{}  {}  {}  {}  {}  {}",
+            event.id,
+            event.audit_id,
+            event.recorded_at_unix_seconds,
+            event.finding_id.escape_debug(),
+            event.status.escape_debug(),
+            event.note.escape_debug(),
+        )?;
+    }
+    Ok(())
 }
