@@ -1,5 +1,6 @@
 //! Read-only localhost audits and structured mitigation findings.
 
+pub mod lan;
 mod linux;
 
 use serde::Serialize;

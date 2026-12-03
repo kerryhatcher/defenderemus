@@ -2,7 +2,7 @@ use super::run;
 use crate::{CheckStatus, Finding, FindingKind, Report};
 use std::net::SocketAddr;
 
-const OFFER_FIELDS: [&str; 6] = [
+pub(crate) const OFFER_FIELDS: [&str; 6] = [
     "KEX algorithms",
     "host key algorithms",
     "ciphers ctos",
@@ -20,12 +20,12 @@ const HYBRID_KEX: &[&str] = &[
     "sntrup4591761x25519-sha512@tinyssh.org",
 ];
 
-fn server_version(log: &str) -> Option<&str> {
+pub(crate) fn server_version(log: &str) -> Option<&str> {
     log.lines()
         .find_map(|line| line.strip_prefix("debug1: Remote protocol version "))
 }
 
-fn server_offer(log: &str) -> Option<[&str; 6]> {
+pub(crate) fn server_offer(log: &str) -> Option<[&str; 6]> {
     let mut fields = log
         .lines()
         .skip_while(|line| *line != "debug2: peer server KEXINIT proposal")
@@ -41,7 +41,7 @@ fn server_offer(log: &str) -> Option<[&str; 6]> {
     Some(offer)
 }
 
-fn legacy_algorithms(kex: &str, host_keys: &str) -> Vec<&'static str> {
+pub(crate) fn legacy_algorithms(kex: &str, host_keys: &str) -> Vec<&'static str> {
     const LEGACY: &[&str] = &[
         "diffie-hellman-group1-sha1",
         "diffie-hellman-group14-sha1",
@@ -62,43 +62,46 @@ fn legacy_algorithms(kex: &str, host_keys: &str) -> Vec<&'static str> {
         .collect()
 }
 
-fn inspect(endpoint: SocketAddr) -> std::io::Result<std::process::Output> {
+pub(crate) fn inspect(
+    endpoint: SocketAddr,
+    source: Option<std::net::Ipv4Addr>,
+) -> std::io::Result<std::process::Output> {
     let port = endpoint.port().to_string();
     let address = endpoint.ip().to_string();
     // Empty trust stores and strict checking stop the client before user authentication.
-    run(
-        "/usr/bin/ssh",
-        &[
-            "-vv",
-            "-F",
-            "/dev/null",
-            "-N",
-            "-T",
-            "-oBatchMode=yes",
-            "-oStrictHostKeyChecking=yes",
-            "-oUserKnownHostsFile=/dev/null",
-            "-oGlobalKnownHostsFile=/dev/null",
-            "-oVerifyHostKeyDNS=no",
-            "-oUpdateHostKeys=no",
-            "-oIdentityFile=none",
-            "-oIdentityAgent=none",
-            "-oPreferredAuthentications=none",
-            "-oConnectTimeout=2",
-            "-oConnectionAttempts=1",
-            "-p",
-            &port,
-            "-l",
-            "defenderemus-audit",
-            "--",
-            &address,
-        ],
-        "5s",
-    )
+    let mut args = vec![
+        "-vv",
+        "-F",
+        "/dev/null",
+        "-N",
+        "-T",
+        "-oBatchMode=yes",
+        "-oStrictHostKeyChecking=yes",
+        "-oUserKnownHostsFile=/dev/null",
+        "-oGlobalKnownHostsFile=/dev/null",
+        "-oVerifyHostKeyDNS=no",
+        "-oUpdateHostKeys=no",
+        "-oIdentityFile=none",
+        "-oIdentityAgent=none",
+        "-oPreferredAuthentications=none",
+        "-oConnectTimeout=2",
+        "-oConnectionAttempts=1",
+        "-p",
+        &port,
+        "-l",
+        "defenderemus-audit",
+    ];
+    let source = source.map(|ip| ip.to_string());
+    if let Some(source) = &source {
+        args.extend(["-b", source]);
+    }
+    args.extend(["--", &address]);
+    run("/usr/bin/ssh", &args, "5s")
 }
 
 pub(crate) fn audit(report: &mut Report, endpoint: SocketAddr) {
     const CHECK: &str = "loopback_ssh";
-    let output = match inspect(endpoint) {
+    let output = match inspect(endpoint, None) {
         Ok(output) if !matches!(output.status.code(), Some(126 | 127)) => output,
         Ok(output) => {
             return report.check(

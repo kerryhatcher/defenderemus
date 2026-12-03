@@ -1,7 +1,9 @@
 mod history;
+mod lan;
+mod lan_crypto;
 mod storage;
 
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use defenderemus_core::audit_localhost_with_inventory;
 use std::{
     env,
@@ -151,21 +153,33 @@ enum AuditCommand {
         json: bool,
     },
 
+    /// Find peers that answer ICMP on a directly connected IPv4 subnet.
+    LanDiscover(lan::DiscoverArgs),
+
+    /// Passively observe active ARP and IPv4 senders on an Ethernet interface.
+    LanCapture(lan::CaptureArgs),
+
+    /// Check a specific LAN endpoint against selected NSA cryptographic guidance.
+    LanCrypto(lan_crypto::CryptoArgs),
+
     /// Audit this Linux host and save a mitigation report.
     #[command(name = "audit-localhost")]
-    Run {
-        /// Probe TLS on this TCP port on IPv4 and IPv6 loopback. Repeat for multiple ports.
-        #[arg(long, value_name = "PORT")]
-        tls_port: Vec<NonZeroU16>,
+    Run(AuditArgs),
+}
 
-        /// Probe SSH on this TCP port on IPv4 and IPv6 loopback. Repeat for multiple ports.
-        #[arg(long, value_name = "PORT", default_value = "22")]
-        ssh_port: Vec<NonZeroU16>,
+#[derive(Args)]
+struct AuditArgs {
+    /// Probe TLS on this TCP port on IPv4 and IPv6 loopback. Repeat for multiple ports.
+    #[arg(long, value_name = "PORT")]
+    tls_port: Vec<NonZeroU16>,
 
-        /// Also write the full report as JSON to stdout.
-        #[arg(long)]
-        json: bool,
-    },
+    /// Probe SSH on this TCP port on IPv4 and IPv6 loopback. Repeat for multiple ports.
+    #[arg(long, value_name = "PORT", default_value = "22")]
+    ssh_port: Vec<NonZeroU16>,
+
+    /// Also write the full report as JSON to stdout.
+    #[arg(long)]
+    json: bool,
 }
 
 fn default_report_dir() -> io::Result<PathBuf> {
@@ -187,8 +201,10 @@ fn execute(cli: Cli) -> io::Result<()> {
         }
         AuditCommand::Show { audit_id } => {
             let db = history::open(&path)?;
-            let audit = history::show(&db, audit_id.map(NonZeroI64::get))?;
-            write_json(&mut stdout, &audit)
+            write_json(
+                &mut stdout,
+                &history::show(&db, audit_id.map(NonZeroI64::get))?,
+            )
         }
         AuditCommand::PackageList {
             audit_id,
@@ -270,11 +286,10 @@ fn execute(cli: Cli) -> io::Result<()> {
         AuditCommand::VerifyDb { json } => {
             history::verify::print(&history::open(&path)?, json, &mut stdout)
         }
-        AuditCommand::Run {
-            tls_port,
-            ssh_port,
-            json,
-        } => run_audit(&path, &tls_port, &ssh_port, json, &mut stdout),
+        AuditCommand::LanDiscover(args) => lan::discover(&args, &path, &mut stdout),
+        AuditCommand::LanCapture(args) => lan::capture(args, &path, &mut stdout),
+        AuditCommand::LanCrypto(args) => lan_crypto::run(&args, &path, &mut stdout),
+        AuditCommand::Run(args) => run_audit(&path, &args, &mut stdout),
     }
 }
 
@@ -283,21 +298,15 @@ fn write_json(output: &mut impl Write, value: &impl serde::Serialize) -> io::Res
     writeln!(output)
 }
 
-fn run_audit(
-    path: &std::path::Path,
-    tls_ports: &[NonZeroU16],
-    ssh_ports: &[NonZeroU16],
-    json: bool,
-    stdout: &mut impl Write,
-) -> io::Result<()> {
-    let audit = audit_localhost_with_inventory(tls_ports, ssh_ports)?;
+fn run_audit(path: &std::path::Path, args: &AuditArgs, stdout: &mut impl Write) -> io::Result<()> {
+    let audit = audit_localhost_with_inventory(&args.tls_port, &args.ssh_port)?;
     let audit_id = storage::save_audit(path, &audit).map_err(|error| {
         io::Error::other(format!(
             "could not save audit to {}: {error}",
             path.display()
         ))
     })?;
-    if json {
+    if args.json {
         write_json(stdout, &audit)?;
     } else {
         let report = audit.report;

@@ -1,6 +1,6 @@
 mod distro;
 mod inventory;
-mod ssh;
+pub(super) mod ssh;
 pub(super) use ssh::audit as check_ssh;
 
 use crate::{CheckStatus, Finding, FindingKind, PackageInventory, Report};
@@ -11,7 +11,7 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-fn run(program: &str, args: &[&str], seconds: &str) -> io::Result<Output> {
+pub(super) fn run(program: &str, args: &[&str], seconds: &str) -> io::Result<Output> {
     Command::new("/usr/bin/timeout")
         .args(["--kill-after=1s", seconds, program])
         .args(args)
@@ -20,7 +20,7 @@ fn run(program: &str, args: &[&str], seconds: &str) -> io::Result<Output> {
         .output()
 }
 
-fn diagnostic(output: &Output) -> String {
+pub(super) fn diagnostic(output: &Output) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr);
     format!(
         "{} {}",

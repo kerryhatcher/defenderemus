@@ -1,4 +1,4 @@
-use defenderemus_core::{CheckStatus, FindingKind, InventoryReport, PackageInventory};
+use defenderemus_core::{CheckStatus, FindingKind, InventoryReport, PackageInventory, lan::Scan};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use std::{error::Error, fs, io, path::Path, time::Duration};
 
@@ -64,7 +64,19 @@ CREATE INDEX triage_events_by_finding ON triage_events (finding_id, id);
 PRAGMA user_version = 3;
 ";
 
-pub(super) const CURRENT_SCHEMA: u32 = 3;
+const MIGRATION_V4: &str = "
+CREATE TABLE lan_scans (
+    id INTEGER PRIMARY KEY,
+    scanned_at_unix_seconds INTEGER NOT NULL,
+    method TEXT NOT NULL,
+    interface TEXT NOT NULL,
+    subnet TEXT NOT NULL,
+    report_json TEXT NOT NULL CHECK (json_valid(report_json))
+);
+PRAGMA user_version = 4;
+";
+
+pub(super) const CURRENT_SCHEMA: u32 = 4;
 
 pub(super) fn migrate(tx: &rusqlite::Transaction<'_>) -> io::Result<()> {
     let version: u32 = tx
@@ -75,7 +87,7 @@ pub(super) fn migrate(tx: &rusqlite::Transaction<'_>) -> io::Result<()> {
             "unsupported database schema version {version}"
         )));
     }
-    for migration in [SCHEMA_V1, MIGRATION_V2, MIGRATION_V3]
+    for migration in [SCHEMA_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4]
         .into_iter()
         .skip(version as usize)
     {
@@ -120,6 +132,44 @@ pub(super) fn save_audit(path: &Path, audit: &InventoryReport) -> Result<i64, Bo
     let mut db = open_writer(path)?;
 
     store_audit(&mut db, audit)
+}
+
+pub(super) fn save_lan_scan(path: &Path, scan: &Scan) -> io::Result<i64> {
+    save_lan_report(
+        path,
+        scan.scanned_at_unix_seconds,
+        scan.method,
+        &scan.interface,
+        &scan.subnet,
+        scan,
+    )
+}
+
+pub(super) fn save_lan_report(
+    path: &Path,
+    scanned_at: u64,
+    method: &str,
+    interface: &str,
+    subnet: &str,
+    report: &impl serde::Serialize,
+) -> io::Result<i64> {
+    prepare_database_path(path)?;
+    let mut db = open_writer(path).map_err(io::Error::other)?;
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(io::Error::other)?;
+    migrate(&tx)?;
+    let timestamp = i64::try_from(scanned_at).map_err(io::Error::other)?;
+    let report_json = serde_json::to_string(report)?;
+    tx.execute(
+        "INSERT INTO lan_scans (scanned_at_unix_seconds, method, interface, subnet, report_json)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![timestamp, method, interface, subnet, report_json],
+    )
+    .map_err(io::Error::other)?;
+    let id = tx.last_insert_rowid();
+    tx.commit().map_err(io::Error::other)?;
+    Ok(id)
 }
 
 fn store_audit(db: &mut Connection, audit: &InventoryReport) -> Result<i64, Box<dyn Error>> {
