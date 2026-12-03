@@ -83,6 +83,9 @@ Export a saved audit as JSON with `defenderemus audit-show [AUDIT_ID]`.
 Omit the ID to export the latest audit.
 Browse installed packages with `defenderemus package-list --name-prefix openssh`.
 Use `--audit-id` to select an earlier snapshot.
+Compare two complete snapshots with `defenderemus package-diff OLD_ID NEW_ID`.
+The command requires matching host and inventory scope and preserves parallel
+installed versions of a package.
 
 ## Verify on each distribution
 

@@ -58,6 +58,18 @@ enum AuditCommand {
         json: bool,
     },
 
+    /// Compare installed package versions between two complete snapshots.
+    PackageDiff {
+        /// Older audit ID.
+        from: NonZeroI64,
+        /// Newer audit ID.
+        to: NonZeroI64,
+
+        /// Write the changes as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+
     /// Audit this Linux host and save a mitigation report.
     #[command(name = "audit-localhost")]
     Run {
@@ -130,6 +142,10 @@ fn execute(cli: Cli) -> io::Result<()> {
                 json,
                 &mut io::stdout().lock(),
             )
+        }
+        AuditCommand::PackageDiff { from, to, json } => {
+            let db = history::open(&path)?;
+            history::packages::print_diff(&db, from.get(), to.get(), json, &mut io::stdout().lock())
         }
         AuditCommand::Run {
             tls_port,

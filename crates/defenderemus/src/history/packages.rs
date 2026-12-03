@@ -90,7 +90,7 @@ pub(in crate::history) fn fixture() -> rusqlite::Result<Connection> {
 
 #[cfg(test)]
 mod tests {
-    use super::{fixture, load};
+    use super::{compare, fixture, load};
 
     #[test]
     fn filters_packages_and_preserves_audit_and_coverage() -> Result<(), Box<dyn std::error::Error>>
@@ -110,4 +110,138 @@ mod tests {
         assert!(load(&db, Some(1), None).is_err());
         Ok(())
     }
+    #[test]
+    fn compares_real_version_sets_and_refuses_partial_inventories()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let db = fixture()?;
+        db.execute_batch(
+            "INSERT INTO package_inventories VALUES (1, 'fedora', '45', 'rpm');
+             INSERT INTO installed_packages VALUES
+                (1, 'openssl', '1:3.4-1', 'x86_64'),
+                (1, 'openssl', '1:3.5-1', 'x86_64'),
+                (1, 'removed', '1.0', 'noarch'),
+                (1, 'bash', '5.3-1', 'x86_64');
+             INSERT INTO checks (audit_id, name, status, detail) VALUES
+                (1, 'installed_package_inventory', 'completed', 'fixture');",
+        )?;
+        let diff = serde_json::to_value(compare(&db, 1, 2)?)?;
+        let changes = diff["changes"].as_array().ok_or("changes missing")?;
+        assert_eq!(changes.len(), 3);
+        assert_eq!(
+            diff["changes"][0]["before"],
+            serde_json::json!(["1:3.4-1", "1:3.5-1"])
+        );
+        assert_eq!(diff["changes"][0]["after"], serde_json::json!(["1:3.5-1"]));
+        assert!(compare(&db, 2, 1).is_err());
+        db.execute(
+            "UPDATE checks SET status = 'inconclusive' WHERE audit_id = 1",
+            [],
+        )?;
+        assert!(compare(&db, 1, 2).is_err());
+        Ok(())
+    }
+}
+
+#[derive(Serialize)]
+struct PackageDiff {
+    from_audit_id: i64,
+    to_audit_id: i64,
+    changes: Vec<PackageChange>,
+}
+
+#[derive(Serialize)]
+struct PackageChange {
+    name: String,
+    architecture: String,
+    before: std::collections::BTreeSet<String>,
+    after: std::collections::BTreeSet<String>,
+}
+
+fn compare(db: &Connection, from_id: i64, to_id: i64) -> io::Result<PackageDiff> {
+    use std::collections::BTreeMap;
+
+    super::ensure_same_host(db, from_id, to_id)?;
+    let before = load(db, Some(from_id), None)?;
+    let after = load(db, Some(to_id), None)?;
+    if before.inventory_status.as_deref() != Some("completed")
+        || after.inventory_status.as_deref() != Some("completed")
+    {
+        return Err(io::Error::other(
+            "both package inventories must be complete to compare them",
+        ));
+    }
+    if before.inventory.scope != after.inventory.scope {
+        return Err(io::Error::other(
+            "audits have different package inventory scopes",
+        ));
+    }
+
+    let mut by_identity = BTreeMap::<_, PackageChange>::new();
+    for (packages, newer) in [
+        (before.inventory.packages, false),
+        (after.inventory.packages, true),
+    ] {
+        for package in packages {
+            let change = by_identity
+                .entry((package.name.clone(), package.architecture.clone()))
+                .or_insert_with(|| PackageChange {
+                    name: package.name,
+                    architecture: package.architecture,
+                    before: std::collections::BTreeSet::new(),
+                    after: std::collections::BTreeSet::new(),
+                });
+            if newer {
+                change.after.insert(package.version);
+            } else {
+                change.before.insert(package.version);
+            }
+        }
+    }
+    Ok(PackageDiff {
+        from_audit_id: from_id,
+        to_audit_id: to_id,
+        changes: by_identity
+            .into_values()
+            .filter(|change| change.before != change.after)
+            .collect(),
+    })
+}
+
+pub(crate) fn print_diff(
+    db: &Connection,
+    from: i64,
+    to: i64,
+    json: bool,
+    output: &mut impl Write,
+) -> io::Result<()> {
+    let diff = compare(db, from, to)?;
+    if json {
+        return crate::write_json(output, &diff);
+    }
+    let format_versions = |versions: std::collections::BTreeSet<String>| {
+        if versions.is_empty() {
+            return "(absent)".to_owned();
+        }
+        versions
+            .into_iter()
+            .map(|version| version.escape_debug().to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    writeln!(
+        output,
+        "Audit {from} → {to}: {} package changes",
+        diff.changes.len()
+    )?;
+    for change in diff.changes {
+        writeln!(
+            output,
+            "{} [{}]: {} → {}",
+            change.name.escape_debug(),
+            change.architecture.escape_debug(),
+            format_versions(change.before),
+            format_versions(change.after),
+        )?;
+    }
+    Ok(())
 }

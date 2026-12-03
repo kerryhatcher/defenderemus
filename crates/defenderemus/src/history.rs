@@ -84,6 +84,22 @@ pub(super) fn header(db: &Connection, id: Option<i64>) -> io::Result<AuditHeader
     })
 }
 
+pub(super) fn ensure_same_host(db: &Connection, from: i64, to: i64) -> io::Result<()> {
+    if from >= to {
+        return Err(io::Error::other(
+            "the first audit must be older than the second",
+        ));
+    }
+    let from = header(db, Some(from))?;
+    let to = header(db, Some(to))?;
+    if from.hostname.is_none() || from.hostname != to.hostname || from.os != to.os {
+        return Err(io::Error::other(
+            "audits must have the same recorded hostname and OS",
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub(super) struct StoredFinding {
     pub(super) id: String,
