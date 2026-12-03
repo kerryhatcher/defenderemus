@@ -2,6 +2,8 @@
 
 mod capture;
 pub mod crypto;
+pub mod identity;
+pub mod routing;
 pub use capture::{Capture, capture};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -159,12 +161,14 @@ struct Address {
     prefixlen: u8,
 }
 
-#[derive(Deserialize)]
-struct Route {
-    dst: String,
-    gateway: Option<Ipv4Addr>,
-    #[serde(rename = "dev")]
-    device: Option<String>,
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Route {
+    pub dst: String,
+    pub gateway: Option<Ipv4Addr>,
+    #[serde(rename(deserialize = "dev"))]
+    pub device: Option<String>,
+    #[serde(rename(deserialize = "prefsrc"))]
+    pub preferred_source: Option<Ipv4Addr>,
 }
 
 fn ip_json<T: DeserializeOwned>(args: &[&str]) -> io::Result<T> {
@@ -264,23 +268,11 @@ enum Ping {
     Failed,
 }
 
-fn ping(lan: &Lan, address: Ipv4Addr, seconds: &str) -> io::Result<Ping> {
+fn ping(address: Ipv4Addr, seconds: &str, routing_args: &[&str]) -> io::Result<Ping> {
     let status = Command::new("/usr/bin/ping")
-        .args([
-            "-4",
-            "-n",
-            "-r",
-            "-c",
-            "1",
-            "-w",
-            seconds,
-            "-I",
-            &lan.interface,
-            "-I",
-            &lan.source.to_string(),
-            "--",
-            &address.to_string(),
-        ])
+        .args(["-4", "-n", "-c", "1", "-w", seconds])
+        .args(routing_args)
+        .args(["--", &address.to_string()])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -363,16 +355,33 @@ pub fn discover(lan: &Lan, max_hosts: NonZeroU32, timeout: NonZeroU16) -> io::Re
         )));
     }
 
+    let source = lan.source.to_string();
+    let routing_args = ["-r", "-I", &lan.interface, "-I", &source];
+    ping_targets(&targets, timeout, &routing_args, |address, result| {
+        add_result(&mut report, address, result);
+    })?;
+    report.hosts.sort_unstable_by_key(|host| host.ip);
+    Ok(report)
+}
+
+fn ping_targets(
+    targets: &[Ipv4Addr],
+    timeout: NonZeroU16,
+    routing_args: &[&str],
+    mut on_result: impl FnMut(Ipv4Addr, Ping),
+) -> io::Result<()> {
+    let Some(&first) = targets.first() else {
+        return Ok(());
+    };
     let seconds = timeout.get().min(10).to_string();
-    // Check the first target synchronously so a missing tool or denied ICMP permission
-    // does not result in launching a process for every address.
-    let first_result = ping(lan, targets[0], &seconds)?;
+    // Check the first target synchronously before launching worker processes.
+    let first_result = ping(first, &seconds, routing_args)?;
     if matches!(first_result, Ping::Failed) {
         return Err(io::Error::other(
-            "ping failed on the first peer; check ICMP permissions and the interface",
+            "ping failed on the first target; check ICMP permissions and routing",
         ));
     }
-    add_result(&mut report, targets[0], first_result);
+    on_result(first, first_result);
 
     let next = AtomicU32::new(1);
     std::thread::scope(|threads| -> io::Result<()> {
@@ -384,7 +393,7 @@ pub fn discover(lan: &Lan, max_hosts: NonZeroU32, timeout: NonZeroU16) -> io::Re
                 {
                     results.push((
                         *address,
-                        ping(lan, *address, &seconds).unwrap_or(Ping::Failed),
+                        ping(*address, &seconds, routing_args).unwrap_or(Ping::Failed),
                     ));
                 }
                 results
@@ -393,15 +402,13 @@ pub fn discover(lan: &Lan, max_hosts: NonZeroU32, timeout: NonZeroU16) -> io::Re
         for worker in workers {
             let results = worker
                 .join()
-                .map_err(|_| io::Error::other("LAN probe worker failed"))?;
+                .map_err(|_| io::Error::other("ICMP probe worker failed"))?;
             for (address, result) in results {
-                add_result(&mut report, address, result);
+                on_result(address, result);
             }
         }
         Ok(())
-    })?;
-    report.hosts.sort_unstable_by_key(|host| host.ip);
-    Ok(report)
+    })
 }
 
 fn passive_host(hosts: &mut BTreeMap<Ipv4Addr, Host>, ip: Ipv4Addr, mac: [u8; 6], arp: bool) {

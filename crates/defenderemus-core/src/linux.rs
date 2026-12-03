@@ -31,6 +31,10 @@ pub(super) fn diagnostic(output: &Output) -> String {
     .to_owned()
 }
 
+pub(super) fn conventional_tls_port(port: u16) -> bool {
+    matches!(port, 443 | 465 | 636 | 853 | 993 | 995 | 2376 | 6443 | 8443)
+}
+
 pub(super) fn inventory_listeners(report: &mut Report) {
     const CHECK: &str = "crypto_listeners";
     let output = match run("/usr/bin/ss", &["-H", "-ltn"], "5s") {
@@ -52,10 +56,7 @@ pub(super) fn inventory_listeners(report: &mut Report) {
             unparsed += 1;
             continue;
         };
-        if matches!(
-            port,
-            22 | 443 | 465 | 636 | 853 | 993 | 995 | 2376 | 6443 | 8443
-        ) {
+        if port == 22 || conventional_tls_port(port) {
             candidates.entry(port).or_default().push(address);
         }
     }

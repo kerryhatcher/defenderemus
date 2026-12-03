@@ -1,0 +1,18 @@
+{
+  "items": [
+    {
+      "metadata": {"namespace": "team", "name": "nightly"},
+      "spec": {
+        "jobTemplate": {
+          "spec": {
+            "template": {
+              "spec": {
+                "containers": [{"name": "web", "image": "nginx:1.9.0-alpine"}]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

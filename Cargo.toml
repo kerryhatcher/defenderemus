@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/defenderemus", "crates/defenderemus-core"]
+members = ["crates/defenderemus", "crates/defenderemus-core", "crates/defenderemus-desktop"]
 default-members = ["crates/defenderemus"]
 resolver = "3"
 
@@ -11,7 +11,8 @@ license = "AGPL-3.0-only"
 repository = "https://github.com/kerryhatcher/defenderemus"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# Allow Slint’s generated bindings to scope their own unsafe code.
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

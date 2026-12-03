@@ -1,10 +1,90 @@
 # Defenderemus guide
 
 Defenderemus is a toolkit for network defenders to identify and track software
-updates and configuration changes. The Cargo workspace contains two crates.
+updates and configuration changes. The Cargo workspace contains three crates.
 
 - `defenderemus` provides the command-line interface.
 - `defenderemus-core` exposes the audit and its structured report types.
+- `defenderemus-desktop` provides the Slint desktop application.
+
+## Use the desktop application
+
+```sh
+cargo run --locked -p defenderemus-desktop
+cargo run --locked -p defenderemus-desktop -- --report-dir /path/to/reports
+```
+
+The desktop opens the CLI database at `~/.defenderemus/defenderemus.sqlite3`
+by default. It upgrades older databases to schema 6 and backfills a SQLite
+FTS5 index. CLI writes and desktop scans update the index in the same
+transaction as the report. Use current CLI and desktop builds with the upgraded
+database.
+
+- **Overview** shows record totals, check coverage, recent host finding counts,
+  and outcomes from the latest saved Kubernetes scan. Compare two audit IDs
+  from the same host to review changes in findings and installed packages.
+- **Explore records** searches findings, checks, package snapshots, triage,
+  LAN and investigation reports, and individual Kubernetes observations.
+  Filter by record type or by host audit ID. Enable **FTS5 syntax** for
+  expressions such as `"key exchange" OR openssh*`. Open a match to inspect
+  its JSON. Export the filtered results as CSV or the selected record as JSON
+  to a new local file.
+- **Run a scan** starts a localhost audit, Kubernetes audit, LAN discovery,
+  passive LAN capture, or targeted LAN cryptography check in the background.
+  The CLI and desktop share scan validation and limits. Desktop Kubernetes
+  scans are stored as investigation reports and can be opened with
+  `investigation-show` in the CLI.
+
+The desktop uses Slint's Winit backend with software rendering. Native scan
+collection requires Linux and the same tools and privileges as the CLI.
+
+## Audit Kubernetes versions
+
+```sh
+cargo run --locked -- k8s-audit
+cargo run --locked -- k8s-audit --registry registry.example.com:5000 --json > k8s-report.json
+```
+
+Run this on Linux with `kubectl` on `PATH`. The command reads every context
+in kubectl's effective kubeconfig, including files loaded through `KUBECONFIG`.
+It uses the credentials and auth helpers for each context. It leaves the
+current context and cluster resources unchanged. The report goes to stdout.
+
+- The audit compares the control plane and kubelets with the latest stable
+  upstream Kubernetes release using `curl`. Managed distributions and
+  node pools can have their own version and upgrade policies.
+- Image inventory covers Pods and built-in workload templates for Deployments,
+  StatefulSets, DaemonSets, ReplicaSets, ReplicationControllers, Jobs, and
+  CronJobs, including scaled-to-zero templates. It includes regular, init, and
+  ephemeral container references and records where each image is used in JSON.
+  On a cluster-wide permission denial, it tries the namespaces it can list,
+  or the context's namespace when namespace listing is denied.
+- The audit uses `crane ls` with local registry credentials to compare tags.
+  It queries Docker Hub, GHCR, GCR, Quay, the Kubernetes registry, Microsoft
+  Container Registry, and Amazon ECR Public by default. Add other hosts
+  with repeatable `--registry HOST` options. Lookups send repository names
+  to their respective registries and retrieve tag metadata.
+- Image checks compare numeric release tags with the same number of version
+  components, optional `v` prefix, and matching supported variant suffixes
+  such as `-alpine` or `-bookworm`. Digest pins, `latest`, and unrecognized
+  tag formats remain unchecked. The audit uses declared references, so cached
+  or republished tags can differ from what a pod is running. Packages inside
+  images and application versions absent from the tag are outside its coverage.
+
+Consult the reported coverage when a context, resource, or registry cannot
+be read. A newer upstream version or image tag is a review item. Check upgrade
+compatibility for the target environment before acting.
+
+### Service exposure
+
+The exposure inventory covers LoadBalancer, NodePort, and external IP
+Services, Ingress, Gateway listeners, and Traefik HTTP and TCP routes.
+It records configured TLS and passthrough separately from hints based on
+protocol fields, port names, conventional ports, and Traefik entry-point names.
+Addresses and hostnames come from Kubernetes resources. The command uses
+API reads and does not connect to the listed endpoints or read TLS Secrets.
+Reachability, public access, certificate validity, negotiated protocol versions,
+and ciphers require a separate check.
 
 ## Audit the local host
 
@@ -179,11 +259,88 @@ The CLI saves the endpoint observations and findings as JSON in SQLite's
 interface has multiple IPv4 addresses. Use `--report-dir` to store the report
 in a different database.
 
+## Trace a route and check private IPv4 reachability
+
+Use `route-trace` to see the matching kernel route and a numeric UDP trace to
+one IPv4 address. Use `route-discover` to send one ICMP echo request per
+address in an explicitly selected RFC 1918 range you manage.
+
+```sh
+cargo run --locked -- route-trace --max-hops 3 172.16.20.2
+cargo run --locked -- route-discover --ttl 2 172.16.20.0/24
+```
+
+- `route-trace` uses Linux `ip` and iputils `tracepath`. It records the
+  matched route and any hops that reply within the configured hop count and
+  20-second deadline. A default route identifies the system's fallback
+  next hop. It supplies no evidence about the destination's subnet mask.
+- `route-discover` uses the system routing table and accepts aligned
+  `/24` through `/32` ranges. It defaults to TTL 4 and a one-second ping
+  deadline. TTL 2 allows a target to reply through one forwarding router.
+  A missing echo reply may reflect firewall rules, a routing or TTL limit,
+  or an offline host.
+- `lan-discover` still restricts its checks to the directly connected subnet
+  on the selected interface. Use `route-discover` when you need a routed
+  reachability check.
+
+Both routing commands accept `--json` and save their reports in SQLite.
+Use `investigation-show REPORT_ID` to retrieve a report.
+
+## Investigate a LAN device
+
+Run these commands from the checkout. Replace the example interface and
+addresses with the peer and Linux host you want to investigate.
+
+```sh
+cargo run --locked -- lan-identify --interface enp39s0
+cargo run --locked -- lan-identify --interface enp39s0 192.0.2.20 --p0f-log p0f.log
+cargo run --locked -- ssh-review --hours 24 --source 192.0.2.20
+cargo run --locked -- ssh-review --hours 24 --source 192.0.2.20 --fail2ban-jail sshd
+cargo run --locked -- ids-review eve.json --target 192.0.2.10 --source 192.0.2.20
+cargo run --locked -- investigation-show
+```
+
+- `lan-identify` reads Linux's IPv4 neighbor cache. It uses the table from
+  `tshark -G manuf` when available. Use `--manuf FILE` to supply a Wireshark
+  manufacturer table. Locally administered addresses have no vendor
+  attribution. The cache state helps distinguish recently reachable peers
+  from old entries.
+- Supply a p0f log previously written with `p0f -o` to add TCP-based OS hints
+  and their original observation times. A running p0f sensor needs visibility
+  into the peer's connections, for example from the receiving Linux host or a
+  switch mirror. Defenderemus's `lan-capture --pcap` export omits the TCP
+  headers p0f would need. Match the sensor's times against DHCP leases before
+  treating an IP as a stable device identity.
+- Run `ssh-review` on each Linux host under investigation. It reads the
+  accessible system journal for OpenSSH and lists failed, invalid-user, and
+  accepted records separately. An invalid-user record can precede a failed
+  authentication in the same connection. The default cap is the latest 5,000
+  matching journal entries before IP filtering. Use `--limit` to increase it
+  to 10,000 or shorten `--hours` around the time of interest. A full view
+  requires access to the host's system journal and appropriate retention.
+  Syslog-only installations are outside this check.
+- `--fail2ban-jail` reads the jail's current bans if the caller can access
+  Fail2ban's control socket. Ban status is unknown unless that query succeeds.
+  The command makes no changes to the jail or firewall.
+- `ids-review` reads existing Suricata EVE records for alerts addressed to
+  `--target`. Use an export covering the incident interval. The report keeps
+  alert timestamps, addresses, signature metadata, and flow IDs without
+  retaining packet payloads. Files supplied to these commands must be regular
+  files no larger than 32 MiB.
+
+The three collection commands accept `--json` and save reports in
+`investigation_reports` in the usual SQLite database. Use
+`investigation-show REPORT_ID` to retrieve a saved report or omit the ID for
+the newest. The SSH report keeps IP counts and times without storing usernames
+or key fingerprints. Treat an unexpected successful login as a distinct lead
+and compare it with approved access. An OS hint or rule match alone does not
+establish an intrusion. See the [research notes](research/lan-investigation.md).
+
 ## Development and CI
 
 The project targets [Rusty Dev maturity level 2](https://github.com/kerryhatcher/rusty-dev).
-The development toolchain is pinned in `rust-toolchain.toml`. The CLI supports
-Rust 1.98 and newer, following the N−2 policy. The shared library supports Rust
+The development toolchain is pinned in `rust-toolchain.toml`. The CLI and
+desktop support Rust 1.98 and newer, following the N−2 policy. The shared library supports Rust
 1.85 and newer, the Edition 2024 minimum. CI tests those minimums separately.
 Runtime audits require Linux. The test matrix also checks builds and
 platform-independent behavior on macOS and Windows.
@@ -210,7 +367,7 @@ If you use a merge queue, require checks on the pull request before queueing.
 The Release workflow is opt-in. Configure the GitHub App with Contents and
 Pull requests write access and set `RELEASE_APP_CLIENT_ID` and
 `RELEASE_APP_PRIVATE_KEY`. Register `release.yml` as a crates.io Trusted
-Publisher for both crates with the GitHub environment `release`. After
+Publisher for the CLI and core crates with the GitHub environment `release`. After
 configuring the environment and branch rules, set the repository variable
 `RELEASE_ENABLED` to `true`. Release-plz then opens version and changelog
 pull requests and publishes after those pull requests merge.

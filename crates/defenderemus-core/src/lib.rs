@@ -1,5 +1,9 @@
 //! Read-only localhost audits and structured mitigation findings.
 
+#![forbid(unsafe_code)]
+
+pub mod investigation;
+pub mod kubernetes;
 pub mod lan;
 mod linux;
 
@@ -145,10 +149,7 @@ fn audit(
             .elapsed()
             .map_err(io::Error::other)?
             .as_secs(),
-        hostname: std::fs::read_to_string("/proc/sys/kernel/hostname")
-            .ok()
-            .map(|name| name.trim().to_owned())
-            .filter(|name| !name.is_empty()),
+        hostname: linux_hostname(),
         os: std::env::consts::OS,
         findings: Vec::new(),
         checks: Vec::new(),
@@ -196,4 +197,11 @@ fn loopback_endpoints(ports: &[NonZeroU16]) -> impl Iterator<Item = SocketAddr> 
                 SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], port.get())),
             ]
         })
+}
+
+fn linux_hostname() -> Option<String> {
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .ok()
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
 }

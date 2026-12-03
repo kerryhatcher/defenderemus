@@ -14,7 +14,7 @@ test:
     cargo test --workspace --doc --all-features --locked
 
 msrv:
-    cargo +1.98.0 test -p defenderemus --all-features --locked
+    cargo +1.98.0 test -p defenderemus -p defenderemus-desktop --all-features --locked
     cargo +1.85.0 test -p defenderemus-core --all-features --locked
 
 security:

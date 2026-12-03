@@ -20,9 +20,20 @@ Reports are stored in `~/.defenderemus/defenderemus.sqlite3`.
 
 ## Usage
 
+Run `cargo run --locked -p defenderemus-desktop` to launch the Slint desktop
+application and explore the same SQLite database. See the
+[desktop guide](docs/usage.md#use-the-desktop-application).
+
+Use `k8s-audit` to check Kubernetes versions, workload image tags, and service
+exposure across the contexts in your local kubeconfig. See the
+[Kubernetes audit guide](docs/usage.md#audit-kubernetes-versions).
+
 Use `lan-discover` and `lan-capture` to find IPv4 peers. Use `lan-crypto` to
 check SSH or direct TLS on a selected endpoint against NSA advisory PP-26-4956.
 See the [LAN cryptography examples](docs/usage.md#check-lan-service-cryptography).
+
+Use the [LAN investigation commands](docs/usage.md#investigate-a-lan-device) to
+look up peers, review SSH login activity, and import Suricata alerts.
 
 [Usage and development](docs/usage.md) · [Research](docs/research/README.md) ·
 [Sources](docs/sources.md) · [Security policy](SECURITY.md)

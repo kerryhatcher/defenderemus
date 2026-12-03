@@ -18,6 +18,8 @@ Research date: December 3, 2026. This comparison uses upstream documentation and
 | [testssl.sh](cryptographic-verification.md#testsslsh) | Check TLS settings and certificates presented by a service | Live protocol negotiation and certificate evidence | Local Bash tool, JSON/CSV/HTML |
 | [CBOMkit](cryptographic-verification.md#cbomkit) | Inventory cryptographic assets in source and artifacts | Code analysis, image and directory contents | Scanner and analysis components producing CycloneDX CBOMs |
 
+For passive OS identification, MAC vendor lookup, intrusion detection, and SSH response, see [LAN device investigation](lan-investigation.md).
+
 ## Implications for Defenderemus
 
 Defenderemus already records individual Linux audits in SQLite, checks cached package updates by distribution, and probes SSH/TLS on loopback. The comparisons suggest three extensions that fit its current scope. [Defenderemus audit behavior](../usage.md#audit-the-local-host)

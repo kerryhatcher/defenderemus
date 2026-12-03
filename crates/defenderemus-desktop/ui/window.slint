@@ -1,0 +1,371 @@
+import { Button, CheckBox, ComboBox, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+
+export struct ResultRow {
+    key: string,
+    title: string,
+    kind: string,
+    report: string,
+    subtitle: string,
+    date: string,
+}
+
+export struct Metric {
+    label: string,
+    value: string,
+}
+
+export struct AuditBar {
+    id: string,
+    host: string,
+    date: string,
+    findings: string,
+    gaps: string,
+    fraction: float,
+}
+
+global Theme {
+    out property <color> background: #101720;
+    out property <color> panel: #192431;
+    out property <color> sidebar: #141e29;
+    out property <color> border: #304155;
+    out property <color> text: #f0f4f8;
+    out property <color> muted: #a5b8cb;
+    out property <color> accent: #65d3c0;
+}
+
+component Label inherits Text {
+    color: Theme.text;
+    font-size: 14px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component Muted inherits Label {
+    color: Theme.muted;
+    font-size: 13px;
+}
+
+component Heading inherits Label {
+    font-size: 19px;
+    font-weight: 700;
+}
+
+component Panel inherits Rectangle {
+    background: Theme.panel;
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: Theme.border;
+}
+
+export component Dashboard inherits Window {
+    title: "Defenderemus";
+    min-width: 1020px;
+    min-height: 680px;
+    preferred-width: 1280px;
+    preferred-height: 820px;
+    background: Theme.background;
+    default-font-family: "Inter";
+
+    in property <string> database-path;
+    in-out property <int> section: 0;
+    in-out property <bool> ready: false;
+    in-out property <bool> busy-scan: false;
+    in-out property <string> status: "Opening database…";
+    in-out property <string> search-text;
+    in-out property <int> category: 0;
+    in-out property <string> audit-filter;
+    in-out property <bool> advanced: false;
+    in-out property <bool> newest: false;
+    in-out property <[ResultRow]> results;
+    in-out property <string> page-label;
+    in-out property <bool> previous;
+    in-out property <bool> next;
+    in-out property <string> selected-key;
+    in-out property <string> detail-title;
+    in-out property <string> detail-caption;
+    in-out property <string> detail;
+    in-out property <[Metric]> metrics;
+    in-out property <[AuditBar]> trend;
+    in-out property <string> check-summary;
+    in-out property <string> kubernetes-summary;
+    in-out property <string> comparison;
+    in-out property <int> scan-kind: 0;
+
+    callback refresh();
+    callback search(int);
+    callback select(string, string, string, string);
+    callback open-audit(string);
+    callback compare(string, string);
+    callback export-file(bool, string);
+    callback run-scan(int, string, string, string, int);
+
+    HorizontalLayout {
+        spacing: 0px;
+        Rectangle {
+            width: 195px;
+            background: Theme.sidebar;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Rectangle {
+                    height: 62px;
+                    VerticalLayout {
+                        spacing: 2px;
+                        Label { text: "Defenderemus"; font-size: 21px; font-weight: 700; }
+                        Muted { text: "Audit workspace"; }
+                    }
+                }
+                Button { text: "Overview"; primary: root.section == 0; clicked => { root.section = 0; } }
+                Button { text: "Explore records"; primary: root.section == 1; clicked => { root.section = 1; root.search(0); } }
+                Button { text: "Run a scan"; primary: root.section == 2; clicked => { root.section = 2; } }
+                Rectangle { vertical-stretch: 1; }
+                Button { text: "Refresh database"; enabled: root.ready; clicked => { root.refresh(); } }
+                Muted { text: "Local SQLite database"; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            padding: 22px;
+            spacing: 14px;
+            HorizontalLayout {
+                height: 54px;
+                VerticalLayout {
+                    spacing: 2px;
+                    Heading {
+                        font-size: 27px;
+                        text: root.section == 0 ? "Overview" : root.section == 1 ? "Explore records" : "Run a scan";
+                    }
+                    Muted { text: root.database-path; }
+                }
+            }
+
+            if root.section == 0: VerticalLayout {
+                spacing: 15px;
+                HorizontalLayout {
+                    height: 79px;
+                    spacing: 8px;
+                    for metric in root.metrics: Panel {
+                        horizontal-stretch: 1;
+                        VerticalLayout {
+                            padding: 10px;
+                            Label { text: metric.value; font-size: 23px; font-weight: 700; color: Theme.accent; }
+                            Muted { text: metric.label; }
+                        }
+                    }
+                }
+                Panel {
+                    height: 46px;
+                    HorizontalLayout {
+                        padding: 10px;
+                        spacing: 12px;
+                        Label { text: "Host check outcomes"; font-weight: 700; }
+                        Muted {
+                            horizontal-stretch: 1;
+                            text: root.check-summary == "" ? "No host checks recorded" : root.check-summary;
+                        }
+                    }
+                }
+                Panel {
+                    height: 46px;
+                    HorizontalLayout {
+                        padding: 10px;
+                        spacing: 12px;
+                        Label { text: "Latest Kubernetes scan"; font-weight: 700; }
+                        Muted { horizontal-stretch: 1; text: root.kubernetes-summary; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Panel {
+                        horizontal-stretch: 1;
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 8px;
+                            Heading { text: "Recent host audits"; }
+                            Muted { text: "Finding counts, coverage gaps, and audit drill-down"; }
+                            if root.trend.length == 0: Muted { text: "Run a localhost audit to build history."; }
+                            ScrollView {
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    for item in root.trend: HorizontalLayout {
+                                        height: 55px;
+                                        spacing: 8px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            Label { text: item.host + "  #" + item.id; }
+                                            Muted { text: item.date + " · " + item.gaps + " non-completed checks"; }
+                                            Rectangle {
+                                                height: 4px;
+                                                background: Theme.border;
+                                                Rectangle {
+                                                    height: parent.height;
+                                                    width: parent.width * item.fraction;
+                                                    background: Theme.accent;
+                                                }
+                                            }
+                                        }
+                                        Label { width: 42px; text: item.findings; horizontal-alignment: center; }
+                                        Button { text: "Open"; clicked => { root.open-audit(item.id); } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Panel {
+                        horizontal-stretch: 1;
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 9px;
+                            Heading { text: "Compare host audits"; }
+                            Muted { text: "Compare findings and packages for the same host."; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                older := LineEdit { placeholder-text: "Older audit ID"; }
+                                newer := LineEdit { placeholder-text: "Newer audit ID"; }
+                                Button { text: "Compare"; enabled: root.ready; clicked => { root.compare(older.text, newer.text); } }
+                            }
+                            TextEdit { read-only: true; text: root.comparison; wrap: word-wrap; vertical-stretch: 1; }
+                        }
+                    }
+                }
+            }
+            if root.section == 1: VerticalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit {
+                        text <=> root.search-text;
+                        placeholder-text: "Search packages, evidence, hosts, or scan reports";
+                        horizontal-stretch: 1;
+                        accepted => { root.search(0); }
+                    }
+                    ComboBox {
+                        width: 170px;
+                        model: ["All records", "Host audits", "Findings", "Checks", "Packages", "Triage", "LAN scans", "Investigations", "Kubernetes software", "Kubernetes images", "Kubernetes exposures"];
+                        current-index <=> root.category;
+                        selected => { root.search(0); }
+                    }
+                    Button { text: "Search"; primary: true; enabled: root.ready; clicked => { root.search(0); } }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    LineEdit { width: 135px; placeholder-text: "Host audit ID"; text <=> root.audit-filter; accepted => { root.search(0); } }
+                    CheckBox { text: "FTS5 syntax"; checked <=> root.advanced; toggled => { root.search(0); } }
+                    CheckBox { text: "Newest first"; checked <=> root.newest; toggled => { root.search(0); } }
+                    Muted { horizontal-stretch: 1; text: root.page-label; horizontal-alignment: right; }
+                    Button { text: "Previous"; enabled: root.previous; clicked => { root.search(-1); } }
+                    Button { text: "Next"; enabled: root.next; clicked => { root.search(1); } }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Panel {
+                        horizontal-stretch: 1;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+                            Heading { text: "Matches"; }
+                            if root.results.length == 0: Muted { text: "No matching records."; }
+                            ScrollView {
+                                VerticalLayout {
+                                    spacing: 5px;
+                                    for row in root.results: Rectangle {
+                                        height: 60px;
+                                        border-radius: 6px;
+                                        background: root.selected-key == row.key ? #243b4b : Theme.sidebar;
+                                        HorizontalLayout {
+                                            padding: 7px;
+                                            spacing: 7px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 2px;
+                                                Muted { text: row.kind + " #" + row.report + "  ·  " + row.date; color: Theme.accent; }
+                                                Label { text: row.title; font-weight: 600; }
+                                                Muted { text: row.subtitle; }
+                                            }
+                                            Button {
+                                                text: "Open";
+                                                clicked => { root.select(row.key, row.title, row.kind, row.report); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Panel {
+                        horizontal-stretch: 1.15;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+                            Heading { text: root.detail-title == "" ? "Record details" : root.detail-title; }
+                            Muted { text: root.detail-caption == "" ? "Open a result to see its evidence and data." : root.detail-caption; }
+                            TextEdit { read-only: true; text: root.detail; wrap: word-wrap; vertical-stretch: 1; }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    export-path := LineEdit { placeholder-text: "Export path, e.g. /tmp/defenderemus-report.json"; horizontal-stretch: 1; }
+                    Button { text: "Export results CSV"; enabled: root.ready; clicked => { root.export-file(false, export-path.text); } }
+                    Button { text: "Export record JSON"; enabled: root.ready && root.selected-key != ""; clicked => { root.export-file(true, export-path.text); } }
+                }
+            }
+            if root.section == 2: Panel {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 19px;
+                    spacing: 11px;
+                    Heading { text: "Scan configuration"; }
+                    ComboBox {
+                        model: ["Localhost audit", "Kubernetes audit", "LAN discovery", "LAN passive capture", "LAN cryptography"];
+                        current-index <=> root.scan-kind;
+                        selected => { scan-first.text = ""; scan-second.text = ""; scan-third.text = ""; }
+                    }
+                    Muted {
+                        text: root.scan-kind == 0 ? "Collect installed packages and probe selected loopback ports."
+                            : root.scan-kind == 1 ? "Read versions, images, and declared service exposure in kubeconfig contexts."
+                            : root.scan-kind == 2 ? "Check reachability on the directly connected subnet of the selected interface."
+                            : root.scan-kind == 3 ? "Capture Ethernet headers on the selected interface for up to 15 seconds."
+                            : "Check one SSH or TLS endpoint on the directly connected subnet.";
+                    }
+                    Label {
+                        text: root.scan-kind == 0 ? "SSH ports" : root.scan-kind == 1 ? "Additional registries" : "LAN interface";
+                    }
+                    scan-first := LineEdit {
+                        placeholder-text: root.scan-kind == 0 ? "Default 22" : root.scan-kind == 1 ? "Optional hostnames, separated by commas" : "Interface name, e.g. enp5s0";
+                    }
+                    Label {
+                        visible: root.scan-kind != 1;
+                        text: root.scan-kind == 0 ? "TLS ports" : root.scan-kind == 4 ? "Target IPv4 and port" : "Source IPv4";
+                    }
+                    scan-second := LineEdit {
+                        visible: root.scan-kind != 1;
+                        placeholder-text: root.scan-kind == 0 ? "Optional ports, separated by commas" : root.scan-kind == 4 ? "192.0.2.5:443" : "Optional local address";
+                    }
+                    Label { visible: root.scan-kind == 4; text: "Protocol and optional TLS server name"; }
+                    scan-protocol := ComboBox { visible: root.scan-kind == 4; model: ["TLS", "SSH"]; }
+                    scan-third := LineEdit { visible: root.scan-kind == 4; placeholder-text: "Optional TLS server name"; }
+                    HorizontalLayout {
+                        Button {
+                            text: root.busy-scan ? "Scan running…" : "Start scan";
+                            enabled: root.ready && !root.busy-scan;
+                            primary: true;
+                            clicked => { root.run-scan(root.scan-kind, scan-first.text, scan-second.text, scan-third.text, scan-protocol.current-index); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+            Rectangle {
+                height: 31px;
+                background: Theme.sidebar;
+                border-radius: 4px;
+                HorizontalLayout {
+                    padding-left: 9px;
+                    Muted { text: root.status; }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,12 @@
+[advisories]
+# Slint 1.19 transitives with maintenance notices and no matching security advisory.
+# Revisit these when updating Slint, its XML/accessibility stack, or its renderer.
+ignore = [
+    "RUSTSEC-2025-0141", # bincode, optional dependencies
+    "RUSTSEC-2026-0543", # chrono
+    "RUSTSEC-2026-0441", # pin-utils, build-time spin_on
+    "RUSTSEC-2026-0192", # ttf-parser, font database
+    "RUSTSEC-2026-0371", # zbus_names
+    "RUSTSEC-2026-0370", # zvariant
+    "RUSTSEC-2026-0372", # zvariant_derive
+]

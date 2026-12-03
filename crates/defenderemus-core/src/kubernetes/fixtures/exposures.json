@@ -1,0 +1,86 @@
+{
+  "services": {
+    "items": [
+      {
+        "metadata": {
+          "namespace": "apps",
+          "name": "edge",
+          "annotations": {
+            "service.beta.kubernetes.io/do-loadbalancer-tls-ports": "443, 9443",
+            "service.beta.kubernetes.io/do-loadbalancer-tls-passthrough": "true"
+          }
+        },
+        "spec": {
+          "type": "LoadBalancer",
+          "ports": [
+            {"port": 80, "nodePort": 30080},
+            {"port": 443, "nodePort": 30443},
+            {"port": 9443},
+            {"port": 22, "name": "ssh"}
+          ]
+        },
+        "status": {"loadBalancer": {"ingress": [{"ip": "192.0.2.10"}]}}
+      },
+      {
+        "metadata": {"namespace": "apps", "name": "files"},
+        "spec": {
+          "type": "NodePort",
+          "ports": [{"port": 2222, "nodePort": 32222, "appProtocol": "ssh"}]
+        }
+      },
+      {
+        "metadata": {"namespace": "apps", "name": "external"},
+        "spec": {
+          "externalIPs": ["192.0.2.20"],
+          "ports": [{"port": 443, "appProtocol": "http"}, {"port": 443, "protocol": "UDP"}]
+        }
+      },
+      {
+        "metadata": {"namespace": "apps", "name": "internal"},
+        "spec": {"type": "ClusterIP", "ports": [{"port": 443}]}
+      }
+    ]
+  },
+  "ingresses.networking.k8s.io": {
+    "items": [
+      {
+        "metadata": {"namespace": "apps", "name": "web"},
+        "spec": {
+          "tls": [{"hosts": ["example.test"], "secretName": "test-cert"}],
+          "rules": [
+            {"host": "example.test", "http": {"paths": [{"backend": {"service": {"name": "web"}}}]}}
+          ]
+        }
+      },
+      {
+        "metadata": {"namespace": "apps", "name": "plain"},
+        "spec": {"rules": [{"host": "plain.test"}]}
+      }
+    ]
+  },
+  "gateways.gateway.networking.k8s.io": {
+    "items": [
+      {
+        "metadata": {"namespace": "apps", "name": "gateway"},
+        "spec": {
+          "listeners": [
+            {"name": "proxy", "protocol": "TLS", "port": 8443, "tls": {"mode": "Passthrough"}},
+            {"name": "http", "protocol": "HTTP", "port": 80}
+          ]
+        },
+        "status": {"addresses": [{"type": "IPAddress", "value": "192.0.2.30"}]}
+      }
+    ]
+  },
+  "ingressroutetcps.traefik.io": {
+    "items": [
+      {
+        "metadata": {"namespace": "apps", "name": "git"},
+        "spec": {
+          "entryPoints": ["git-ssh"],
+          "routes": [{"match": "HostSNI(`*`)", "services": [{"name": "git"}]}]
+        }
+      }
+    ]
+  }
+}

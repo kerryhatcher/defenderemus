@@ -47,6 +47,9 @@ fn verify(db: &Connection) -> rusqlite::Result<Verification> {
         (2, "installed_packages"),
         (3, "triage_events"),
         (4, "lan_scans"),
+        (5, "investigation_reports"),
+        (6, "search_documents"),
+        (6, "report_fts"),
     ] {
         if schema_version >= since
             && !contains_table.query_row([table], |row| row.get::<_, bool>(0))?

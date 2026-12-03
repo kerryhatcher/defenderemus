@@ -76,7 +76,19 @@ CREATE TABLE lan_scans (
 PRAGMA user_version = 4;
 ";
 
-pub(super) const CURRENT_SCHEMA: u32 = 4;
+const MIGRATION_V5: &str = "
+CREATE TABLE investigation_reports (
+    id INTEGER PRIMARY KEY,
+    collected_at_unix_seconds INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    report_json TEXT NOT NULL CHECK (json_valid(report_json))
+);
+PRAGMA user_version = 5;
+";
+
+mod search;
+
+pub(super) const CURRENT_SCHEMA: u32 = 6;
 
 pub(super) fn migrate(tx: &rusqlite::Transaction<'_>) -> io::Result<()> {
     let version: u32 = tx
@@ -87,11 +99,20 @@ pub(super) fn migrate(tx: &rusqlite::Transaction<'_>) -> io::Result<()> {
             "unsupported database schema version {version}"
         )));
     }
-    for migration in [SCHEMA_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4]
-        .into_iter()
-        .skip(version as usize)
+    for migration in [
+        SCHEMA_V1,
+        MIGRATION_V2,
+        MIGRATION_V3,
+        MIGRATION_V4,
+        MIGRATION_V5,
+    ]
+    .into_iter()
+    .skip(version as usize)
     {
         tx.execute_batch(migration).map_err(io::Error::other)?;
+    }
+    if version < 6 {
+        search::migrate(tx).map_err(io::Error::other)?;
     }
     Ok(())
 }
@@ -101,6 +122,16 @@ pub(super) fn open_writer(path: &Path) -> rusqlite::Result<Connection> {
     db.busy_timeout(Duration::from_secs(10))?;
     db.pragma_update(None, "foreign_keys", true)?;
     Ok(db)
+}
+
+pub(super) fn initialize(path: &Path) -> io::Result<()> {
+    prepare_database_path(path)?;
+    let mut db = open_writer(path).map_err(io::Error::other)?;
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(io::Error::other)?;
+    migrate(&tx)?;
+    tx.commit().map_err(io::Error::other)
 }
 
 fn prepare_database_path(path: &Path) -> io::Result<()> {
@@ -165,6 +196,31 @@ pub(super) fn save_lan_report(
         "INSERT INTO lan_scans (scanned_at_unix_seconds, method, interface, subnet, report_json)
          VALUES (?1, ?2, ?3, ?4, ?5)",
         params![timestamp, method, interface, subnet, report_json],
+    )
+    .map_err(io::Error::other)?;
+    let id = tx.last_insert_rowid();
+    tx.commit().map_err(io::Error::other)?;
+    Ok(id)
+}
+
+pub(super) fn save_investigation(
+    path: &Path,
+    collected_at: u64,
+    kind: &str,
+    report: &impl serde::Serialize,
+) -> io::Result<i64> {
+    let timestamp = i64::try_from(collected_at).map_err(io::Error::other)?;
+    let report_json = serde_json::to_string(report)?;
+    prepare_database_path(path)?;
+    let mut db = open_writer(path).map_err(io::Error::other)?;
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(io::Error::other)?;
+    migrate(&tx)?;
+    tx.execute(
+        "INSERT INTO investigation_reports (collected_at_unix_seconds, kind, report_json)
+         VALUES (?1, ?2, ?3)",
+        params![timestamp, kind, report_json],
     )
     .map_err(io::Error::other)?;
     let id = tx.last_insert_rowid();

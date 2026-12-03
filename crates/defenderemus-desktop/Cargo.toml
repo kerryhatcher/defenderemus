@@ -1,0 +1,21 @@
+[package]
+name = "defenderemus-desktop"
+description = "Desktop interface for Defenderemus audit history and scans"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version = "1.98"
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+defenderemus = { version = "0.1.2", path = "../defenderemus" }
+slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-18", "accessibility"] }
+
+[build-dependencies]
+slint-build = { version = "1.19.1", default-features = false, features = ["compat-1-18"] }
+
+[lints]
+workspace = true
