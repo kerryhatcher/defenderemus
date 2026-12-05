@@ -31,6 +31,7 @@ impl<T> Coverage<T> {
 pub struct GithubReport {
     pub owner: String,
     pub repositories: Vec<Repository>,
+    pub discovery_errors: Vec<String>,
 }
 
 /// Security evidence for one repository.
@@ -248,15 +249,16 @@ fn inventory(
     current: &Value,
     authenticated: bool,
     mut fetch: impl FnMut(&str) -> io::Result<Vec<Value>>,
-) -> io::Result<Vec<Value>> {
+) -> io::Result<(Vec<Value>, Vec<String>)> {
     if identity["type"] == "Organization" {
-        return fetch(&format!("orgs/{owner}/repos?per_page=100&type=all"));
+        return fetch(&format!("orgs/{owner}/repos?per_page=100&type=all"))
+            .map(|repos| (repos, vec![]));
     }
     if current["login"]
         .as_str()
         .is_some_and(|login| login.eq_ignore_ascii_case(owner))
     {
-        return fetch("user/repos?per_page=100&affiliation=owner");
+        return fetch("user/repos?per_page=100&affiliation=owner").map(|repos| (repos, vec![]));
     }
     let mut result = fetch(&format!("users/{owner}/repos?per_page=100&type=owner"))?;
     if authenticated {
@@ -267,9 +269,18 @@ fn inventory(
                 .ok_or_else(|| io::Error::other("repository missing full_name"))?;
             seen.insert(name.to_ascii_lowercase());
         }
-        for repo in
-            fetch("user/repos?per_page=100&affiliation=owner,collaborator,organization_member")?
-        {
+        let supplemental = match fetch(
+            "user/repos?per_page=100&affiliation=owner,collaborator,organization_member",
+        ) {
+            Ok(repos) => repos,
+            Err(error) => {
+                return Ok((
+                    result,
+                    vec![format!("Private repository discovery incomplete: {error}")],
+                ));
+            }
+        };
+        for repo in supplemental {
             if !repo["owner"]["login"]
                 .as_str()
                 .is_some_and(|login| login.eq_ignore_ascii_case(owner))
@@ -284,7 +295,7 @@ fn inventory(
             }
         }
     }
-    Ok(result)
+    Ok((result, vec![]))
 }
 
 /// Collect security data for repositories owned by a GitHub user or organization.
@@ -305,7 +316,7 @@ pub fn audit(owner: &str) -> io::Result<GithubReport> {
     }
     let identity = object(&format!("users/{owner}"))?;
     let current = object("user").unwrap_or(Value::Null);
-    let entries = inventory(
+    let (entries, discovery_errors) = inventory(
         owner,
         &identity,
         &current,
@@ -373,6 +384,7 @@ pub fn audit(owner: &str) -> io::Result<GithubReport> {
     Ok(GithubReport {
         owner: owner.into(),
         repositories,
+        discovery_errors,
     })
 }
 
@@ -413,7 +425,7 @@ mod tests {
     fn includes_accessible_private_repositories_and_deduplicates_public_ones() {
         use serde_json::json;
         let mut requests = Vec::new();
-        let repos = inventory(
+        let (repos, errors) = inventory(
             "Alice",
             &json!({"type":"User"}),
             &json!({"login":"Bob"}),
@@ -435,12 +447,34 @@ mod tests {
         )
         .unwrap();
         assert_eq!(repos.len(), 2);
+        assert_eq!(errors, Vec::<String>::new());
         assert!(
             repos
                 .iter()
                 .any(|repo| repo["full_name"] == "Alice/private")
         );
         assert_eq!(requests.len(), 2);
+    }
+
+    #[test]
+    fn supplemental_failure_keeps_public_repositories_and_reports_gap() {
+        use serde_json::json;
+        let (repos, errors) = inventory(
+            "Alice",
+            &json!({"type":"User"}),
+            &json!({"login":"Bob"}),
+            true,
+            |endpoint| {
+                if endpoint.starts_with("users/") {
+                    Ok(vec![json!({"full_name":"Alice/public"})])
+                } else {
+                    Err(io::Error::other("rate limited"))
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(repos.len(), 1);
+        assert!(errors.iter().any(|error| error.contains("rate limited")));
     }
 
     #[test]

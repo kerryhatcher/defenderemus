@@ -34,6 +34,9 @@ pub(crate) fn print(report: github::GithubReport, stdout: &mut impl Write) -> io
         report.owner,
         report.repositories.len()
     )?;
+    for error in &report.discovery_errors {
+        writeln!(stdout, "  Coverage: {}", error.escape_debug())?;
+    }
     for repo in report.repositories {
         writeln!(
             stdout,
