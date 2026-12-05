@@ -4,11 +4,13 @@
 
 mod cli;
 pub mod desktop;
+mod github;
 mod history;
 mod investigation;
 mod kubernetes;
 mod lan;
 mod lan_crypto;
+mod repositories;
 mod storage;
 
 use std::io::{self, Write};

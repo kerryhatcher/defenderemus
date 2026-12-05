@@ -2,10 +2,14 @@
 
 #![forbid(unsafe_code)]
 
+pub mod forgejo;
+pub mod github;
+mod http;
 pub mod investigation;
 pub mod kubernetes;
 pub mod lan;
 mod linux;
+pub mod repositories;
 
 use serde::Serialize;
 use std::{collections::BTreeSet, io, net::SocketAddr, num::NonZeroU16, time::SystemTime};

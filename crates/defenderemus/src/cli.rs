@@ -1,4 +1,6 @@
-use crate::{history, investigation, kubernetes, lan, lan_crypto, storage, write_json};
+use crate::{
+    github, history, investigation, kubernetes, lan, lan_crypto, repositories, storage, write_json,
+};
 use clap::{Args, Parser, Subcommand};
 use defenderemus_core::audit_localhost_with_inventory;
 use std::{
@@ -178,6 +180,15 @@ enum AuditCommand {
         report_id: Option<NonZeroI64>,
     },
 
+    /// Review security evidence across an owner’s GitHub repositories.
+    GithubAudit(github::AuditArgs),
+
+    /// Recursively audit local Git repositories.
+    ReposLocal(repositories::LocalArgs),
+
+    /// Audit repositories owned by a Forgejo user or organization.
+    ForgejoAudit(repositories::ForgejoArgs),
+
     /// Check Kubernetes versions, workload images, and exposed services in all kubeconfig contexts.
     K8sAudit(kubernetes::AuditArgs),
 
@@ -328,6 +339,9 @@ fn execute_command(
             investigation::show(&path()?, report_id.map(NonZeroI64::get), stdout)
         }
         AuditCommand::K8sAudit(args) => kubernetes::run(&args, stdout),
+        AuditCommand::GithubAudit(args) => repositories::github(&args, &path()?, stdout),
+        AuditCommand::ReposLocal(args) => repositories::local(&args, &path()?, stdout),
+        AuditCommand::ForgejoAudit(args) => repositories::forgejo(&args, &path()?, stdout),
         AuditCommand::Run(args) => run_audit(&path()?, &args, stdout),
     }
 }

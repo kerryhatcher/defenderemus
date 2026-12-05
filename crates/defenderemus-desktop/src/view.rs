@@ -263,6 +263,13 @@ impl Controller {
                 protocol: if protocol == 0 { "tls" } else { "ssh" }.into(),
                 server_name: third.trim().to_owned(),
             },
+            5 => Scan::Github { owner: first },
+            6 => Scan::Forgejo {
+                host: first,
+                owner: second,
+                organization: protocol == 1,
+            },
+            7 => Scan::LocalRepositories { root: first },
             _ => return,
         };
         ui.set_busy_scan(true);

@@ -37,6 +37,17 @@ pub enum Scan {
     Kubernetes {
         registries: String,
     },
+    Github {
+        owner: String,
+    },
+    Forgejo {
+        host: String,
+        owner: String,
+        organization: bool,
+    },
+    LocalRepositories {
+        root: String,
+    },
     LanDiscovery {
         interface: String,
         source: String,
@@ -71,6 +82,23 @@ pub fn scan(path: &Path, scan: Scan) -> io::Result<()> {
         Scan::Kubernetes { registries } => {
             args.push("k8s-audit".into());
             values(&mut args, "--registry", &registries);
+        }
+        Scan::Github { owner } => {
+            args = vec!["github-audit".into(), "--".into(), owner];
+        }
+        Scan::Forgejo {
+            host,
+            owner,
+            organization,
+        } => {
+            args.push("forgejo-audit".into());
+            if organization {
+                args.push("--organization".into());
+            }
+            args.extend(["--".into(), host, owner]);
+        }
+        Scan::LocalRepositories { root } => {
+            args = vec!["repos-local".into(), "--".into(), root];
         }
         Scan::LanDiscovery { interface, source } => {
             args = vec!["lan-discover".into(), format!("--interface={interface}")];
