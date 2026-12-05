@@ -317,7 +317,7 @@ export component Dashboard inherits Window {
                     spacing: 11px;
                     Heading { text: "Scan configuration"; }
                     ComboBox {
-                        model: ["Localhost audit", "Kubernetes audit", "LAN discovery", "LAN passive capture", "LAN cryptography"];
+                        model: ["Localhost audit", "Kubernetes audit", "LAN discovery", "LAN passive capture", "LAN cryptography", "GitHub repositories", "Forgejo repositories", "Local Git repositories"];
                         current-index <=> root.scan-kind;
                         selected => { scan-first.text = ""; scan-second.text = ""; scan-third.text = ""; }
                     }
@@ -326,24 +326,27 @@ export component Dashboard inherits Window {
                             : root.scan-kind == 1 ? "Read versions, images, and declared service exposure in kubeconfig contexts."
                             : root.scan-kind == 2 ? "Check reachability on the directly connected subnet of the selected interface."
                             : root.scan-kind == 3 ? "Capture Ethernet headers on the selected interface for up to 15 seconds."
-                            : "Check one SSH or TLS endpoint on the directly connected subnet.";
+                            : root.scan-kind == 4 ? "Check one SSH or TLS endpoint on the directly connected subnet."
+                            : root.scan-kind == 5 ? "Audit repositories owned by a GitHub user or organization. Uses GitHub and OSV APIs. Set GITHUB_TOKEN for private repositories."
+                            : root.scan-kind == 6 ? "Audit a Forgejo user or organization. Set FORGEJO_TOKEN before starting the app for private API access."
+                            : "Find Git worktrees recursively and check pinned dependencies against OSV.";
                     }
                     Label {
-                        text: root.scan-kind == 0 ? "SSH ports" : root.scan-kind == 1 ? "Additional registries" : "LAN interface";
+                        text: root.scan-kind == 0 ? "SSH ports" : root.scan-kind == 1 ? "Additional registries" : root.scan-kind == 5 ? "GitHub owner" : root.scan-kind == 6 ? "Forgejo HTTPS origin" : root.scan-kind == 7 ? "Local search root" : "LAN interface";
                     }
                     scan-first := LineEdit {
-                        placeholder-text: root.scan-kind == 0 ? "Default 22" : root.scan-kind == 1 ? "Optional hostnames, separated by commas" : "Interface name, e.g. enp5s0";
+                        placeholder-text: root.scan-kind == 0 ? "Default 22" : root.scan-kind == 1 ? "Optional hostnames, separated by commas" : root.scan-kind == 5 ? "User or organization" : root.scan-kind == 6 ? "https://code.kerryhatcher.com" : root.scan-kind == 7 ? "/home/user" : "Interface name, e.g. enp5s0";
                     }
                     Label {
-                        visible: root.scan-kind != 1;
-                        text: root.scan-kind == 0 ? "TLS ports" : root.scan-kind == 4 ? "Target IPv4 and port" : "Source IPv4";
+                        visible: root.scan-kind != 1 && root.scan-kind != 5 && root.scan-kind != 7;
+                        text: root.scan-kind == 0 ? "TLS ports" : root.scan-kind == 4 ? "Target IPv4 and port" : root.scan-kind == 6 ? "Forgejo owner" : "Source IPv4";
                     }
                     scan-second := LineEdit {
-                        visible: root.scan-kind != 1;
-                        placeholder-text: root.scan-kind == 0 ? "Optional ports, separated by commas" : root.scan-kind == 4 ? "192.0.2.5:443" : "Optional local address";
+                        visible: root.scan-kind != 1 && root.scan-kind != 5 && root.scan-kind != 7;
+                        placeholder-text: root.scan-kind == 0 ? "Optional ports, separated by commas" : root.scan-kind == 4 ? "192.0.2.5:443" : root.scan-kind == 6 ? "User or organization" : "Optional local address";
                     }
-                    Label { visible: root.scan-kind == 4; text: "Protocol and optional TLS server name"; }
-                    scan-protocol := ComboBox { visible: root.scan-kind == 4; model: ["TLS", "SSH"]; }
+                    Label { visible: root.scan-kind == 4 || root.scan-kind == 6; text: root.scan-kind == 6 ? "Owner type" : "Protocol and optional TLS server name"; }
+                    scan-protocol := ComboBox { visible: root.scan-kind == 4 || root.scan-kind == 6; model: root.scan-kind == 6 ? ["User", "Organization"] : ["TLS", "SSH"]; }
                     scan-third := LineEdit { visible: root.scan-kind == 4; placeholder-text: "Optional TLS server name"; }
                     HorizontalLayout {
                         Button {

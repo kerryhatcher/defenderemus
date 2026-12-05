@@ -24,6 +24,10 @@ Run `cargo run --locked -p defenderemus-desktop` to launch the Slint desktop
 application and explore the same SQLite database. See the
 [desktop guide](docs/usage.md#use-the-desktop-application).
 
+Use `github-audit OWNER`, `forgejo-audit`, and `repos-local` to review repository
+security and dependency vulnerabilities. The same scans are available in the
+desktop application. See the [Git repository audit guide](docs/usage.md#audit-git-repositories).
+
 Use `k8s-audit` to check Kubernetes versions, workload image tags, and service
 exposure across the contexts in your local kubeconfig. See the
 [Kubernetes audit guide](docs/usage.md#audit-kubernetes-versions).

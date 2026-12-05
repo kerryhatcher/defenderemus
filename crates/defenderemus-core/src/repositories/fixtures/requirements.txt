@@ -1,0 +1,7 @@
+# Pinned requirements, markers, extras, and hashes
+Requests[security]==2.31.0 ; python_version >= "3.8"
+urllib3==1.26.18 \
+    --hash=sha256:abcdef
+Unpinned>=2.0
+-r base.txt
+package @ https://example.com/pkg.whl

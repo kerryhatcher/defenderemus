@@ -38,6 +38,48 @@ database.
 The desktop uses Slint's Winit backend with software rendering. Native scan
 collection requires Linux and the same tools and privileges as the CLI.
 
+## Audit Git repositories
+
+The repository scanners use Rust libraries and read-only HTTP APIs. Set
+`GITHUB_TOKEN` for private GitHub repositories and security endpoints; set
+`FORGEJO_TOKEN` for private Forgejo repositories. The desktop application inherits
+these variables when it starts. Choose the corresponding scan in **Run a scan**,
+then review the saved report under **Explore records → Investigations**.
+
+```sh
+cargo run --locked -- github-audit OWNER
+cargo run --locked -- forgejo-audit https://code.kerryhatcher.com OWNER
+cargo run --locked -- forgejo-audit --organization https://code.kerryhatcher.com OWNER
+cargo run --locked -- repos-local /home/USER
+```
+
+Append `--json` to export the report. Reports are also saved in the SQLite
+database and can contain sensitive information about private repositories.
+GitHub scans collect repository security advisories, Dependabot alerts and pull
+requests, security-related issues, and code and secret scanning alerts when the
+token has access. Forgejo scans collect security-related issues. API failures
+are reported as coverage gaps.
+
+All three scan types read supported dependency lockfiles and send package names,
+versions, and ecosystems to the public OSV service for vulnerability matching.
+The report identifies advisories and fixed versions when OSV provides them.
+Current coverage includes registry packages in `Cargo.lock`, npm
+`package-lock.json` and `npm-shrinkwrap.json`, `go.sum`, registry packages in
+`uv.lock` from PyPI, and pinned entries in `requirements.txt`, `requirements-*.txt`,
+`requirements_*.txt`, and `.txt` files inside a `requirements` directory.
+Requirements includes and constraints are reported but not resolved; unpinned
+requirements and Git or URL dependencies are not checked. uv lockfiles can
+include packages for multiple platforms, all of which are checked. Other
+lockfile formats are not checked. A missing or unsupported lockfile is not proof
+that the project is free of vulnerable dependencies. Package names and versions
+from private repositories are disclosed to OSV during a scan. Local discovery
+skips symbolic links and reports inaccessible directories.
+
+The GitHub Dependabot configuration review checks for common manifest ecosystems
+and required fields. It does not fully validate directory coverage, ignored
+dependencies, or successful update runs. Dependabot security updates and alerts
+are configured separately from version-update configuration.
+
 ## Audit Kubernetes versions
 
 ```sh
