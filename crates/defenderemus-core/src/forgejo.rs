@@ -37,9 +37,16 @@ fn request(url: &str) -> io::Result<Value> {
 }
 
 fn pages(url: &str) -> io::Result<Vec<Value>> {
+    pages_with(url, request)
+}
+
+fn pages_with(
+    url: &str,
+    mut fetch: impl FnMut(&str) -> io::Result<Value>,
+) -> io::Result<Vec<Value>> {
     let mut result = Vec::new();
     for page in 1..=10_000 {
-        let data = request(&format!(
+        let data = fetch(&format!(
             "{url}{}limit=50&page={page}",
             if url.contains('?') { '&' } else { '?' }
         ))?;
@@ -47,7 +54,7 @@ fn pages(url: &str) -> io::Result<Vec<Value>> {
             .as_array()
             .ok_or_else(|| io::Error::other("Forgejo returned a non-array response"))?;
         result.extend(items.iter().cloned());
-        if items.len() < 50 {
+        if items.is_empty() {
             return Ok(result);
         }
     }
@@ -176,4 +183,28 @@ pub fn audit(host: &str, owner: &str, organization: bool) -> io::Result<Report> 
         owner: owner.into(),
         repositories,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn pagination_continues_after_short_pages() {
+        let mut calls = Vec::new();
+        let result = pages_with("https://example.test/api", |url| {
+            calls.push(url.to_owned());
+            Ok(match calls.len() {
+                1 => json!([{"name": "first"}, {"name": "second"}]),
+                2 => json!([{"name": "third"}]),
+                _ => json!([]),
+            })
+        })
+        .unwrap();
+        assert_eq!(result.len(), 3);
+        assert_eq!(result[2]["name"], "third");
+        assert_eq!(calls.len(), 3);
+        assert!(calls[2].ends_with("limit=50&page=3"));
+    }
 }

@@ -133,6 +133,7 @@ pub(crate) fn print_scan(
                             .escape_debug(),
                         item["FixedVersion"]
                             .as_str()
+                            .filter(|version| !version.is_empty())
                             .unwrap_or("no fix reported")
                             .escape_debug(),
                         item["Severity"]
@@ -155,4 +156,28 @@ pub(crate) fn print_scan(
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn displays_no_fix_when_advisory_version_is_empty() {
+        let scan = repositories::RepositoryScan {
+            target: "example".into(),
+            result: Some(
+                json!({"Results":[{"Vulnerabilities":[{"PkgName":"demo","InstalledVersion":"1.0","VulnerabilityID":"ID-1","FixedVersion":""}]}]}),
+            ),
+            error: None,
+        };
+        let mut output = Vec::new();
+        print_scan(&scan, &mut output).unwrap();
+        assert!(
+            String::from_utf8(output)
+                .unwrap()
+                .contains("no fix reported")
+        );
+    }
 }

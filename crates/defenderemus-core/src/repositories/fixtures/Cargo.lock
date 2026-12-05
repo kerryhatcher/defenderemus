@@ -2,4 +2,4 @@ version = 3
 [[package]]
 name = 'serde'
 version = '1.0.1'
-source = 'registry+https://example.com'
+source = 'registry+https://github.com/rust-lang/crates.io-index'

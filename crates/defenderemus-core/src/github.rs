@@ -242,6 +242,51 @@ fn dependency_scan(repo: &str, branch: &str) -> crate::repositories::RepositoryS
     crate::repositories::scan_files(&target, files, gaps)
 }
 
+fn inventory(
+    owner: &str,
+    identity: &Value,
+    current: &Value,
+    authenticated: bool,
+    mut fetch: impl FnMut(&str) -> io::Result<Vec<Value>>,
+) -> io::Result<Vec<Value>> {
+    if identity["type"] == "Organization" {
+        return fetch(&format!("orgs/{owner}/repos?per_page=100&type=all"));
+    }
+    if current["login"]
+        .as_str()
+        .is_some_and(|login| login.eq_ignore_ascii_case(owner))
+    {
+        return fetch("user/repos?per_page=100&affiliation=owner");
+    }
+    let mut result = fetch(&format!("users/{owner}/repos?per_page=100&type=owner"))?;
+    if authenticated {
+        let mut seen = BTreeSet::new();
+        for repo in &result {
+            let name = repo["full_name"]
+                .as_str()
+                .ok_or_else(|| io::Error::other("repository missing full_name"))?;
+            seen.insert(name.to_ascii_lowercase());
+        }
+        for repo in
+            fetch("user/repos?per_page=100&affiliation=owner,collaborator,organization_member")?
+        {
+            if !repo["owner"]["login"]
+                .as_str()
+                .is_some_and(|login| login.eq_ignore_ascii_case(owner))
+            {
+                continue;
+            }
+            let name = repo["full_name"]
+                .as_str()
+                .ok_or_else(|| io::Error::other("repository missing full_name"))?;
+            if seen.insert(name.to_ascii_lowercase()) {
+                result.push(repo);
+            }
+        }
+    }
+    Ok(result)
+}
+
 /// Collect security data for repositories owned by a GitHub user or organization.
 ///
 /// # Errors
@@ -260,18 +305,15 @@ pub fn audit(owner: &str) -> io::Result<GithubReport> {
     }
     let identity = object(&format!("users/{owner}"))?;
     let current = object("user").unwrap_or(Value::Null);
-    let endpoint = if identity["type"] == "Organization" {
-        format!("orgs/{owner}/repos?per_page=100&type=all")
-    } else if current["login"]
-        .as_str()
-        .is_some_and(|s| s.eq_ignore_ascii_case(owner))
-    {
-        "user/repos?per_page=100&affiliation=owner".to_owned()
-    } else {
-        format!("users/{owner}/repos?per_page=100&type=owner")
-    };
+    let entries = inventory(
+        owner,
+        &identity,
+        &current,
+        std::env::var_os("GITHUB_TOKEN").is_some(),
+        pages,
+    )?;
     let mut repositories = Vec::new();
-    for repo in pages(&endpoint)? {
+    for repo in entries {
         let name = repo["full_name"]
             .as_str()
             .ok_or_else(|| io::Error::other("repository missing full_name"))?;
@@ -365,6 +407,58 @@ mod tests {
         assert!(review.notes.iter().any(|note| note.contains("version 2")));
         assert!(review.notes.iter().any(|note| note.contains("directory")));
         assert!(review.notes.iter().any(|note| note.contains("schedule")));
+    }
+
+    #[test]
+    fn includes_accessible_private_repositories_and_deduplicates_public_ones() {
+        use serde_json::json;
+        let mut requests = Vec::new();
+        let repos = inventory(
+            "Alice",
+            &json!({"type":"User"}),
+            &json!({"login":"Bob"}),
+            true,
+            |endpoint| {
+                requests.push(endpoint.to_owned());
+                if endpoint.starts_with("users/") {
+                    Ok(vec![
+                        json!({"full_name":"Alice/public","owner":{"login":"Alice"}}),
+                    ])
+                } else {
+                    Ok(vec![
+                        json!({"full_name":"alice/public","owner":{"login":"alice"}}),
+                        json!({"full_name":"Alice/private","owner":{"login":"Alice"}}),
+                        json!({"full_name":"Bob/other","owner":{"login":"Bob"}}),
+                    ])
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(repos.len(), 2);
+        assert!(
+            repos
+                .iter()
+                .any(|repo| repo["full_name"] == "Alice/private")
+        );
+        assert_eq!(requests.len(), 2);
+    }
+
+    #[test]
+    fn public_user_inventory_does_not_call_authenticated_endpoint() {
+        use serde_json::json;
+        let mut calls = 0;
+        inventory(
+            "Alice",
+            &json!({"type":"User"}),
+            &Value::Null,
+            false,
+            |_| {
+                calls += 1;
+                Ok(vec![])
+            },
+        )
+        .unwrap();
+        assert_eq!(calls, 1);
     }
 
     #[test]

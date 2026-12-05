@@ -126,6 +126,7 @@ pub(super) fn requirements(path: &str, text: &str, gaps: &mut Vec<String>) -> Ve
             let spec = text.split(';').next().unwrap_or("").trim();
             let parsed = spec.split_once("==").and_then(|(name, rest)| {
                 let version = rest
+                    .trim_start()
                     .split(|c: char| c.is_whitespace() || c == ',')
                     .next()
                     .unwrap_or("");

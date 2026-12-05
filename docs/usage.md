@@ -63,7 +63,7 @@ are reported as coverage gaps.
 All three scan types read supported dependency lockfiles and send package names,
 versions, and ecosystems to the public OSV service for vulnerability matching.
 The report identifies advisories and fixed versions when OSV provides them.
-Current coverage includes registry packages in `Cargo.lock`, npm
+Current coverage includes crates.io packages in `Cargo.lock`, npm
 `package-lock.json` and `npm-shrinkwrap.json`, `go.sum`, registry packages in
 `uv.lock` from PyPI, and pinned entries in `requirements.txt`, `requirements-*.txt`,
 `requirements_*.txt`, and `.txt` files inside a `requirements` directory.

@@ -60,17 +60,25 @@ fn parse(path: &str, text: &str, gaps: &mut Vec<String>) -> Result<Vec<Package>,
                 .into_iter()
                 .flatten()
             {
-                if package
+                let source = package
                     .get("source")
                     .and_then(toml::Value::as_str)
-                    .is_some_and(|source| source.starts_with("registry+"))
-                {
+                    .unwrap_or("");
+                if matches!(
+                    source,
+                    "registry+https://github.com/rust-lang/crates.io-index"
+                        | "sparse+https://index.crates.io/"
+                ) {
                     if let (Some(name), Some(version)) = (
                         package.get("name").and_then(toml::Value::as_str),
                         package.get("version").and_then(toml::Value::as_str),
                     ) {
                         add("crates.io", name, version);
                     }
+                } else if source.starts_with("registry+") || source.starts_with("sparse+") {
+                    gaps.push(format!(
+                        "{path}: a package from a non-crates.io registry is not checked"
+                    ));
                 }
             }
         }
@@ -140,32 +148,9 @@ fn analyze(target: &str, files: Vec<(String, String)>, mut gaps: Vec<String>) ->
     }
     let mut vulnerabilities = Vec::new();
     for batch in packages.chunks(1000) {
-        let queries: Vec<Value> = batch
-            .iter()
-            .map(|p| json!({"package":{"ecosystem":p.ecosystem,"name":p.name},"version":p.version}))
-            .collect();
-        match crate::http::post_json(
-            "https://api.osv.dev/v1/querybatch",
-            &json!({"queries":queries}),
-        ) {
-            Ok(response) => {
-                if let Some(results) = response["results"]
-                    .as_array()
-                    .filter(|r| r.len() == batch.len())
-                {
-                    for (package, result) in batch.iter().zip(results) {
-                        if let Some(vulns) = result["vulns"].as_array() {
-                            for vuln in vulns {
-                                vulnerabilities.push(json!({"VulnerabilityID":vuln["id"],"PkgName":package.name,"InstalledVersion":package.version,"Ecosystem":package.ecosystem,"Manifest":package.file,"Advisory":format!("https://osv.dev/vulnerability/{}",vuln["id"].as_str().unwrap_or(""))}));
-                            }
-                        }
-                    }
-                } else {
-                    gaps.push("OSV returned an incomplete batch response".into());
-                }
-            }
-            Err(error) => gaps.push(format!("OSV lookup unavailable: {error}")),
-        }
+        vulnerabilities.extend(query_osv(batch, &mut gaps, |body| {
+            crate::http::post_json("https://api.osv.dev/v1/querybatch", body)
+        }));
     }
     enrich_advisories(&mut vulnerabilities, &mut gaps);
     let result = json!({"Results":[{"Packages":packages,"Vulnerabilities":vulnerabilities}],"coverage_gaps":gaps,"source":"OSV"});
@@ -174,6 +159,60 @@ fn analyze(target: &str, files: Vec<(String, String)>, mut gaps: Vec<String>) ->
         result: Some(result),
         error: None,
     }
+}
+
+fn query_osv(
+    packages: &[Package],
+    gaps: &mut Vec<String>,
+    mut fetch: impl FnMut(&Value) -> io::Result<Value>,
+) -> Vec<Value> {
+    let mut pending: Vec<(usize, Option<String>)> =
+        (0..packages.len()).map(|i| (i, None)).collect();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut findings = Vec::new();
+    while !pending.is_empty() {
+        let queries: Vec<Value> = pending.iter().map(|(index, token)| {
+            let package = &packages[*index];
+            let mut query = json!({"package":{"ecosystem":package.ecosystem,"name":package.name},"version":package.version});
+            if let Some(token) = token { query["page_token"] = json!(token); }
+            query
+        }).collect();
+        let response = match fetch(&json!({"queries": queries})) {
+            Ok(value) => value,
+            Err(error) => {
+                gaps.push(format!("OSV lookup unavailable: {error}"));
+                break;
+            }
+        };
+        let Some(results) = response["results"]
+            .as_array()
+            .filter(|items| items.len() == pending.len())
+        else {
+            gaps.push("OSV returned an incomplete batch response".into());
+            break;
+        };
+        let mut next = Vec::new();
+        for ((index, _), result) in pending.iter().zip(results) {
+            let package = &packages[*index];
+            if let Some(vulns) = result["vulns"].as_array() {
+                for vuln in vulns {
+                    findings.push(json!({"VulnerabilityID":vuln["id"],"PkgName":package.name,"InstalledVersion":package.version,"Ecosystem":package.ecosystem,"Manifest":package.file,"Advisory":format!("https://osv.dev/vulnerability/{}",vuln["id"].as_str().unwrap_or(""))}));
+                }
+            }
+            if let Some(token) = result["next_page_token"].as_str().filter(|s| !s.is_empty()) {
+                if seen.insert((*index, token.to_owned())) && seen.len() <= 10_000 {
+                    next.push((*index, Some(token.to_owned())));
+                } else {
+                    gaps.push(format!(
+                        "OSV pagination incomplete for {} {}",
+                        package.name, package.version
+                    ));
+                }
+            }
+        }
+        pending = next;
+    }
+    findings
 }
 
 fn enrich_advisories(vulnerabilities: &mut [Value], gaps: &mut Vec<String>) {
@@ -209,33 +248,40 @@ fn enrich_advisories(vulnerabilities: &mut [Value], gaps: &mut Vec<String>) {
         if let Some(detail) = details.get(id) {
             let ecosystem = finding["Ecosystem"].as_str().unwrap_or("");
             let name = finding["PkgName"].as_str().unwrap_or("");
-            let mut fixed_versions = Vec::new();
-            if let Some(affected) = detail["affected"].as_array() {
-                for item in affected {
-                    if item["package"]["ecosystem"] != ecosystem || item["package"]["name"] != name
-                    {
-                        continue;
-                    }
-                    if let Some(ranges) = item["ranges"].as_array() {
-                        for range in ranges {
-                            if let Some(events) = range["events"].as_array() {
-                                for event in events {
-                                    if let Some(fixed) = event["fixed"].as_str() {
-                                        fixed_versions.push(fixed.to_owned());
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            fixed_versions.sort();
-            fixed_versions.dedup();
+            let fixed_versions = fixed_versions(detail, ecosystem, name);
             finding["FixedVersion"] = json!(fixed_versions.join(", "));
             finding["Summary"] = detail["summary"].clone();
             finding["Severity"] = detail["database_specific"]["severity"].clone();
         }
     }
+}
+
+fn fixed_versions(detail: &Value, ecosystem: &str, name: &str) -> Vec<String> {
+    let mut fixed_versions = Vec::new();
+    if let Some(affected) = detail["affected"].as_array() {
+        for item in affected {
+            if item["package"]["ecosystem"] != ecosystem || item["package"]["name"] != name {
+                continue;
+            }
+            if let Some(ranges) = item["ranges"].as_array() {
+                for range in ranges {
+                    if !matches!(range["type"].as_str(), Some("SEMVER" | "ECOSYSTEM")) {
+                        continue;
+                    }
+                    if let Some(events) = range["events"].as_array() {
+                        for event in events {
+                            if let Some(fixed) = event["fixed"].as_str() {
+                                fixed_versions.push(fixed.to_owned());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fixed_versions.sort();
+    fixed_versions.dedup();
+    fixed_versions
 }
 
 /// Audit lockfile contents collected from a remote repository.
@@ -400,6 +446,78 @@ mod tests {
         assert!(supported_lockfile("uv.lock"));
         assert!(!supported_lockfile("README.txt"));
     }
+    #[test]
+    fn osv_continuations_keep_packages_and_report_failures() {
+        let packages = vec![
+            Package {
+                ecosystem: "PyPI".into(),
+                name: "first".into(),
+                version: "1.0".into(),
+                file: "requirements.txt".into(),
+            },
+            Package {
+                ecosystem: "PyPI".into(),
+                name: "second".into(),
+                version: "2.0".into(),
+                file: "requirements.txt".into(),
+            },
+        ];
+        let mut calls = 0;
+        let mut gaps = Vec::new();
+        let findings = query_osv(&packages, &mut gaps, |body| {
+            calls += 1;
+            if calls == 1 {
+                Ok(
+                    json!({"results":[{"vulns":[{"id":"ONE"}],"next_page_token":"next"},{"vulns":[{"id":"TWO"}]}]}),
+                )
+            } else {
+                assert_eq!(body["queries"][0]["page_token"], "next");
+                assert_eq!(body["queries"][0]["package"]["name"], "first");
+                Ok(json!({"results":[{"vulns":[{"id":"THREE"}]}]}))
+            }
+        });
+        assert_eq!(calls, 2);
+        assert_eq!(findings.len(), 3);
+        assert_eq!(findings[2]["PkgName"], "first");
+        assert_eq!(gaps, Vec::<String>::new());
+
+        let mut calls = 0;
+        let mut gaps = Vec::new();
+        let findings = query_osv(&packages[..1], &mut gaps, |_| {
+            calls += 1;
+            if calls == 1 {
+                Ok(json!({"results":[{"vulns":[{"id":"ONE"}],"next_page_token":"next"}]}))
+            } else {
+                Err(io::Error::other("offline"))
+            }
+        });
+        assert_eq!(findings.len(), 1);
+        assert!(gaps.iter().any(|gap| gap.contains("offline")));
+    }
+
+    #[test]
+    fn rejects_private_cargo_registry_identity() {
+        let input = "version = 3\n[[package]]\nname = 'private'\nversion = '1.0.0'\nsource = 'registry+https://example.invalid/index'\n";
+        let mut gaps = Vec::new();
+        let packages = parse("Cargo.lock", input, &mut gaps).unwrap();
+        assert_eq!(packages.len(), 0);
+        assert!(gaps.iter().any(|gap| gap.contains("non-crates.io")));
+    }
+
+    #[test]
+    fn pip_accepts_whitespace_after_exact_operator() {
+        let mut gaps = Vec::new();
+        let packages = parse("requirements.txt", "requests == 2.31.0\n", &mut gaps).unwrap();
+        assert_eq!(packages[0].version, "2.31.0");
+        assert_eq!(gaps, Vec::<String>::new());
+    }
+
+    #[test]
+    fn fixed_versions_exclude_git_commit_ids() {
+        let detail = json!({"affected":[{"package":{"ecosystem":"npm","name":"demo"},"ranges":[{"type":"GIT","events":[{"fixed":"deadbeef"}]},{"type":"SEMVER","events":[{"fixed":"1.2.3"}]}]}]});
+        assert_eq!(fixed_versions(&detail, "npm", "demo"), ["1.2.3"]);
+    }
+
     #[test]
     fn discovers_nested_repos_without_following_symlinks() {
         let root =
