@@ -126,10 +126,10 @@ fn dns_answers(packet: &[u8]) -> Vec<(u16, std::ops::Range<usize>)> {
 fn parse_netbios(packet: &[u8]) -> Vec<String> {
     let mut names = Vec::new();
     for (kind, range) in dns_answers(packet) {
-        let Some((_, entries)) = packet[range].split_first().filter(|_| kind == 0x21) else {
+        let Some((&count, entries)) = packet[range].split_first().filter(|_| kind == 0x21) else {
             continue;
         };
-        for entry in entries.chunks_exact(18).take(MAX_ITEMS) {
+        for entry in entries.chunks_exact(18).take(count.into()) {
             // Suffixes 0x00 and 0x20 are the computer; group names are not.
             if matches!(entry[15], 0 | 0x20) && entry[16] & 0x80 == 0 {
                 let name = String::from_utf8_lossy(&entry[..15]).trim_end().to_owned();
@@ -347,7 +347,7 @@ mod tests {
     fn netbios() -> Vec<u8> {
         let mut reply = vec![0xde, 0xfe, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0];
         reply.extend_from_slice(&NETBIOS_REQUEST[12..46]);
-        reply.extend_from_slice(&[0, 0x21, 0, 1, 0, 0, 0, 0, 0, 55, 3]);
+        reply.extend_from_slice(&[0, 0x21, 0, 1, 0, 0, 0, 0, 0, 101, 3]);
         for (name, suffix, group) in [
             ("EXAMPLE-PC", 0, 0),
             ("WORKGROUP", 0, 0x80),
@@ -356,6 +356,9 @@ mod tests {
             reply.extend_from_slice(format!("{name:<15}").as_bytes());
             reply.extend_from_slice(&[suffix, group | 4, 0]);
         }
+        // Adapter address and statistics follow the names.
+        reply.extend_from_slice(&[0x02, 0, 0x5e, 0, 0x53, 1]);
+        reply.resize(reply.len() + 40, 0);
         reply
     }
 

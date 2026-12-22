@@ -118,41 +118,72 @@ fn attempt(dialer: &Dialer, target: SocketAddrV4) -> PortState {
     }
 }
 
-/// Try a full TCP connection to each port, retrying once when nothing answers.
+/// Try a full TCP connection to each port, then retry the silent ones once.
+///
+/// The retry waits for the first pass to end because a sleeping Wi-Fi device
+/// can lose the first seconds of traffic while it wakes.
 pub(super) fn scan(
     dialer: &Dialer,
     target: Ipv4Addr,
     ports: &[u16],
 ) -> io::Result<Vec<PortResult>> {
+    scan_with(ports, |port| {
+        attempt(dialer, SocketAddrV4::new(target, port))
+    })
+}
+
+fn scan_with(
+    ports: &[u16],
+    attempt: impl Fn(u16) -> PortState + Sync,
+) -> io::Result<Vec<PortResult>> {
+    let pass = |ports: &[u16]| {
+        pooled(WORKERS, ports, |&port| PortResult {
+            port,
+            state: attempt(port),
+        })
+    };
+    let (silent, mut results): (Vec<_>, Vec<_>) = pass(ports)?
+        .into_iter()
+        .partition(|result| result.state == PortState::NoReply);
+    let silent: Vec<u16> = silent.into_iter().map(|result| result.port).collect();
+    results.extend(pass(&silent)?);
+    results.sort_unstable_by_key(|result| result.port);
+    Ok(results)
+}
+
+/// Apply `work` to every item with a bounded number of threads, keeping order.
+pub(super) fn pooled<T: Sync, R: Send>(
+    limit: usize,
+    items: &[T],
+    work: impl Fn(&T) -> R + Sync,
+) -> io::Result<Vec<R>> {
     let next = AtomicUsize::new(0);
-    let mut results = std::thread::scope(|threads| -> io::Result<Vec<PortResult>> {
+    let mut results = std::thread::scope(|threads| -> io::Result<Vec<(usize, R)>> {
         let mut workers = Vec::new();
-        for _ in 0..ports.len().min(WORKERS) {
+        for _ in 0..items.len().min(limit) {
             workers.push(std::thread::Builder::new().spawn_scoped(threads, || {
-                let mut found = Vec::new();
-                while let Some(&port) = ports.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let endpoint = SocketAddrV4::new(target, port);
-                    let mut state = attempt(dialer, endpoint);
-                    if state == PortState::NoReply {
-                        state = attempt(dialer, endpoint);
-                    }
-                    found.push(PortResult { port, state });
+                let mut done = Vec::new();
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(index) else {
+                        break done;
+                    };
+                    done.push((index, work(item)));
                 }
-                found
             })?);
         }
-        let mut results = Vec::with_capacity(ports.len());
+        let mut results = Vec::with_capacity(items.len());
         for worker in workers {
             results.extend(
                 worker
                     .join()
-                    .map_err(|_| io::Error::other("TCP scan worker failed"))?,
+                    .map_err(|_| io::Error::other("LAN probe worker failed"))?,
             );
         }
         Ok(results)
     })?;
-    results.sort_unstable_by_key(|result| result.port);
-    Ok(results)
+    results.sort_unstable_by_key(|(index, _)| *index);
+    Ok(results.into_iter().map(|(_, result)| result).collect())
 }
 
 #[cfg(test)]
@@ -183,6 +214,26 @@ mod tests {
         assert_eq!(state(open), Some(PortState::Open));
         assert_eq!(state(closed), Some(PortState::Closed));
         assert!(results.is_sorted_by_key(|result| result.port));
+        Ok(())
+    }
+
+    #[test]
+    fn a_waking_device_is_retried_after_the_first_pass() -> io::Result<()> {
+        let ports: Vec<u16> = (1..=200).collect();
+        // The device loses everything until as many attempts as there are
+        // ports have passed, as a sleeping Wi-Fi client does.
+        let attempts = AtomicUsize::new(0);
+        let results = scan_with(&ports, |port| {
+            match attempts.fetch_add(1, Ordering::Relaxed) {
+                0..200 => PortState::NoReply,
+                _ if port == 7 => PortState::Open,
+                _ => PortState::Closed,
+            }
+        })?;
+        assert_eq!(attempts.into_inner(), 400);
+        assert!(results.iter().map(|result| result.port).eq(ports));
+        assert_eq!(results[6].state, PortState::Open);
+        assert_eq!(results[0].state, PortState::Closed);
         Ok(())
     }
 

@@ -183,7 +183,7 @@ impl Leads {
 
     fn port_patterns(&mut self, open: &BTreeSet<u16>) {
         const PATTERNS: &[(&[u16], Platform, &str)] = &[
-            (&[135, 445], Windows, "Windows"),
+            (&[135], Windows, "Windows"),
             (&[62078], Apple, "Apple mobile device"),
             (&[9100], Printer, "Printer"),
             (&[515, 631], Printer, "Printer"),
@@ -543,6 +543,14 @@ mod tests {
     #[test]
     fn ports_alone_are_low_confidence() {
         let services = [service(135, Reply::None), service(445, Reply::None)];
+        let identity = classify(&services, &UdpInfo::default(), None);
+        assert_eq!(identity.platform, Platform::Windows);
+        assert_eq!(identity.confidence, Confidence::Low);
+    }
+
+    #[test]
+    fn the_rpc_port_alone_suggests_windows() {
+        let services = [service(135, Reply::None), service(5357, Reply::None)];
         let identity = classify(&services, &UdpInfo::default(), None);
         assert_eq!(identity.platform, Platform::Windows);
         assert_eq!(identity.confidence, Confidence::Low);

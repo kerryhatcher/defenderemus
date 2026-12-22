@@ -31,7 +31,6 @@ use serde::Serialize;
 use std::{
     io,
     net::{Ipv4Addr, SocketAddrV4},
-    sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, SystemTime},
 };
 
@@ -211,6 +210,12 @@ pub fn fingerprint(
     if !failed.is_empty() {
         notes.push(format!("{} ports could not be checked.", failed.len()));
     }
+    let unanswered = services.iter().filter(|item| item.error.is_some()).count();
+    if unanswered > 0 {
+        notes.push(format!(
+            "{unanswered} open ports stopped answering. The device may be asleep, so wake it and scan again."
+        ));
+    }
     let mac = after.or(before);
     let vendor = mac
         .as_ref()
@@ -263,41 +268,36 @@ fn status(before: Option<&str>, after: Option<&str>, answered: bool) -> (CheckSt
     (CheckStatus::Completed, Vec::new())
 }
 
-/// Query every open port with a bounded set of workers, keeping port order.
+/// Query every open port, then retry failed queries once, keeping port order.
 fn query(dialer: &Dialer, target: Ipv4Addr, ports: &[u16]) -> io::Result<Vec<Service>> {
-    let next = AtomicUsize::new(0);
-    let mut services = std::thread::scope(|threads| -> io::Result<Vec<Service>> {
-        let mut workers = Vec::new();
-        for _ in 0..ports.len().min(PROBE_WORKERS) {
-            workers.push(std::thread::Builder::new().spawn_scoped(threads, || {
-                let mut found = Vec::new();
-                while let Some(&port) = ports.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let (reply, error) = match ask(dialer, SocketAddrV4::new(target, port)) {
-                        Ok(reply) => (reply, None),
-                        Err(error) => (Reply::None, Some(error.to_string())),
-                    };
-                    found.push(Service {
-                        port,
-                        label: ports::label(port),
-                        reply,
-                        error,
-                    });
-                }
-                found
-            })?);
-        }
-        let mut services = Vec::with_capacity(ports.len());
-        for worker in workers {
-            services.extend(
-                worker
-                    .join()
-                    .map_err(|_| io::Error::other("service probe worker failed"))?,
-            );
-        }
-        Ok(services)
-    })?;
+    query_with(ports, |port| ask(dialer, SocketAddrV4::new(target, port)))
+}
+
+fn query_with(
+    ports: &[u16],
+    ask: impl Fn(u16) -> io::Result<Reply> + Sync,
+) -> io::Result<Vec<Service>> {
+    let pass = |ports: &[u16]| net::pooled(PROBE_WORKERS, ports, |&port| service(port, ask(port)));
+    let (failed, mut services): (Vec<_>, Vec<_>) = pass(ports)?
+        .into_iter()
+        .partition(|service| service.error.is_some());
+    let failed: Vec<u16> = failed.iter().map(|service| service.port).collect();
+    services.extend(pass(&failed)?);
     services.sort_unstable_by_key(|service| service.port);
     Ok(services)
+}
+
+fn service(port: u16, answer: io::Result<Reply>) -> Service {
+    let (reply, error) = match answer {
+        Ok(reply) => (reply, None),
+        Err(error) => (Reply::None, Some(error.to_string())),
+    };
+    Service {
+        port,
+        label: ports::label(port),
+        reply,
+        error,
+    }
 }
 
 /// Ask one open port what it is, starting with its usual service.
@@ -365,6 +365,23 @@ mod tests {
             assert!(matches!(status, CheckStatus::Completed));
             assert_eq!(notes, [""; 0]);
         }
+    }
+
+    #[test]
+    fn failed_queries_are_retried_after_the_first_pass() -> io::Result<()> {
+        let asked = std::sync::Mutex::new(Vec::new());
+        let services = query_with(&[22, 80], |port| {
+            let mut asked = asked.lock().unwrap();
+            asked.push(port);
+            if port == 22 && asked.len() <= 2 {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            Ok(Reply::Banner("example".into()))
+        })?;
+        assert_eq!(asked.into_inner().unwrap().len(), 3);
+        assert_eq!(services[0].port, 22);
+        assert!(services.iter().all(|service| service.error.is_none()));
+        Ok(())
     }
 
     #[test]
