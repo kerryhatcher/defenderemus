@@ -167,7 +167,8 @@ fn clues(title: &str, clues: &[Clue], output: &mut impl Write) -> io::Result<()>
         writeln!(
             output,
             "  {:<12}{}",
-            clue.source.escape_debug(),
+            // Formatting the iterator directly would ignore the column width.
+            clue.source.escape_debug().to_string(),
             clue.detail.escape_debug()
         )?;
     }
@@ -267,7 +268,7 @@ mod tests {
     use super::*;
     use defenderemus_core::{
         CheckStatus,
-        lan::fingerprint::{Confidence, Identity, Platform, UdpInfo},
+        lan::fingerprint::{Confidence, Identity, Platform, Strength, UdpInfo},
     };
 
     #[test]
@@ -284,7 +285,12 @@ mod tests {
                 description: "Unknown\x1b[2J".into(),
                 name: Some("name\x1b[2J".into()),
                 confidence: Confidence::Unknown,
-                evidence: Vec::new(),
+                evidence: vec![Clue {
+                    platform: Platform::Windows,
+                    strength: Strength::Direct,
+                    source: "445/tcp".into(),
+                    detail: "SMB\x1b[2J".into(),
+                }],
                 conflicts: Vec::new(),
             },
             services: vec![Service {
@@ -308,6 +314,7 @@ mod tests {
         assert!(!text.contains('\x1b'), "{text:?}");
         assert!(text.contains("SSH-2.0-x"));
         assert!(text.contains("_x"));
+        assert!(text.contains("  445/tcp     SMB"), "{text}");
         assert!(text.contains("lan-crypto"));
         Ok(())
     }
