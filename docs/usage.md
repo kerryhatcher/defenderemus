@@ -267,6 +267,45 @@ Both commands accept `--json` and save a summary to the `lan_scans` table in
 the usual report database. The database stores addresses and observations.
 Packet bytes are kept only in an explicitly requested PCAP export.
 
+## Fingerprint a LAN device
+
+Identify one device on a directly connected IPv4 subnet you manage, and list
+the services it exposes with suggested fixes. Replace the example interface
+and address.
+
+```sh
+cargo run --locked -- lan-fingerprint --interface enp39s0 192.0.2.20
+cargo run --locked -- lan-fingerprint --interface enp39s0 --ports 22,80,8000-8100 192.0.2.20
+cargo run --locked -- lan-fingerprint --interface enp39s0 --all-ports --json 192.0.2.20
+```
+
+- The default list has a few hundred TCP ports used by computers, phones,
+  printers, cameras, storage, and network equipment. `--ports` replaces it
+  and `--all-ports` scans 1 to 65535. The scan needs neither root nor a ping
+  reply. Raise `--timeout-ms` for a slow wireless device. The default scan
+  usually takes under 30 seconds. `--all-ports` can take over half an hour
+  when the device silently drops connections. Service queries stop starting
+  after 60 seconds, and the report counts any that were missed. Silent ports
+  are tried again at the end, which helps when a device wakes from sleep.
+- Open ports are asked what they are using SMB, RDP, TLS, HTTP, or the
+  service's own banner. NetBIOS, mDNS, SSDP, and SNMPv3 discovery are asked
+  over UDP. The command never logs in, guesses passwords, or sends exploit
+  requests. Raw printer ports 9100 to 9107 receive no data because they can
+  print it.
+- The identity is a best guess with its evidence. High confidence means the
+  device described itself. Low confidence means only port patterns or one
+  weak clue. Clues that disagree are listed as conflicting evidence. Any
+  device can send false information about itself.
+- Findings state what was observed. "Reachable" means the port accepts
+  connections from this host. It does not mean the service lacks a password.
+  A Windows build is not checked for missing updates.
+- UDP silence and TCP ports without a reply leave exposure unknown. If the
+  address moves to another MAC during the scan, the report is inconclusive.
+- A port scan can trigger alerts in an IDS or IPS, or be blocked by it.
+
+Reports are saved in SQLite's `lan_scans` table with the method `fingerprint`.
+Use `lan-crypto` for a detailed check of the SSH and TLS services it finds.
+
 ## Check LAN service cryptography
 
 Choose an open TCP endpoint on a directly connected IPv4 subnet you manage.

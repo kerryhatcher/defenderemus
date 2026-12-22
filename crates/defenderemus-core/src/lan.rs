@@ -2,6 +2,7 @@
 
 mod capture;
 pub mod crypto;
+pub mod fingerprint;
 pub mod identity;
 pub mod routing;
 pub use capture::{Capture, capture};

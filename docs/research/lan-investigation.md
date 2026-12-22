@@ -23,6 +23,16 @@ own connections and some broadcast traffic. Use a switch mirror, network TAP,
 or appropriately placed sensor to observe unicast between other endpoints.
 [Zeek sensor placement](https://docs.zeek.org/en/current/monitoring.html)
 
+`lan-fingerprint` uses active evidence that needs no root access: open TCP
+ports and replies sent before authentication. An SMB server's NTLM challenge
+carries the Windows version, build, and computer name in fields defined by
+MS-NLMP. Samba fills the version with 6.1 build 0, so that value is read as
+Samba. Windows releases delivered as enablement packages can keep the build
+of the release they extend, so shared builds name a range. The signatures are
+our own because Nmap's data files are covered by the Nmap Public Source
+License. [MS-NLMP](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-nlmp/) ·
+[MS-SMB2](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/)
+
 ## MAC address registries
 
 The IEEE Registration Authority publishes MA-L, MA-M, and MA-S assignments

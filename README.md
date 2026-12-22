@@ -32,7 +32,9 @@ Use `k8s-audit` to check Kubernetes versions, workload image tags, and service
 exposure across the contexts in your local kubeconfig. See the
 [Kubernetes audit guide](docs/usage.md#audit-kubernetes-versions).
 
-Use `lan-discover` and `lan-capture` to find IPv4 peers. Use `lan-crypto` to
+Use `lan-discover` and `lan-capture` to find IPv4 peers. Use
+[`lan-fingerprint`](docs/usage.md#fingerprint-a-lan-device) to identify one
+device from its open ports and review what it exposes. Use `lan-crypto` to
 check SSH or direct TLS on a selected endpoint against NSA advisory PP-26-4956.
 See the [LAN cryptography examples](docs/usage.md#check-lan-service-cryptography).
 

@@ -1,5 +1,6 @@
 use crate::{
-    github, history, investigation, kubernetes, lan, lan_crypto, repositories, storage, write_json,
+    github, history, investigation, kubernetes, lan, lan_crypto, lan_fingerprint, repositories,
+    storage, write_json,
 };
 use clap::{Args, Parser, Subcommand};
 use defenderemus_core::audit_localhost_with_inventory;
@@ -159,6 +160,9 @@ enum AuditCommand {
     /// Check a specific LAN endpoint against selected NSA cryptographic guidance.
     LanCrypto(lan_crypto::CryptoArgs),
 
+    /// Identify one LAN device from its open ports and review what it exposes.
+    LanFingerprint(lan_fingerprint::FingerprintArgs),
+
     /// Identify LAN peers using cached MAC addresses and optional passive fingerprints.
     LanIdentify(investigation::IdentityArgs),
 
@@ -246,8 +250,7 @@ fn execute_command(
 ) -> io::Result<()> {
     match command {
         AuditCommand::List { limit, json } => {
-            let db = history::open(&path()?)?;
-            history::print_list(&db, limit.get(), json, stdout)
+            history::print_list(&history::open(&path()?)?, limit.get(), json, stdout)
         }
         AuditCommand::Show { audit_id } => {
             let db = history::open(&path()?)?;
@@ -330,6 +333,7 @@ fn execute_command(
         AuditCommand::LanDiscover(args) => lan::discover(&args, &path()?, stdout),
         AuditCommand::LanCapture(args) => lan::capture(args, &path()?, stdout),
         AuditCommand::LanCrypto(args) => lan_crypto::run(&args, &path()?, stdout),
+        AuditCommand::LanFingerprint(args) => lan_fingerprint::run(&args, &path()?, stdout),
         AuditCommand::LanIdentify(args) => investigation::identify(&args, &path()?, stdout),
         AuditCommand::SshReview(args) => investigation::ssh(&args, &path()?, stdout),
         AuditCommand::IdsReview(args) => investigation::ids(&args, &path()?, stdout),
