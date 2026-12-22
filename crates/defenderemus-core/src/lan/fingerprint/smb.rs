@@ -179,6 +179,9 @@ fn exchange(stream: &mut TcpStream, request: &[u8], deadline: Instant) -> io::Re
     let mut reply = read_until(stream, MAX_REPLY, deadline, |bytes| {
         size(bytes).is_some_and(|size| bytes.len() >= size)
     });
+    if reply.is_empty() && Instant::now() >= deadline {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
     reply.drain(..reply.len().min(4));
     Ok(reply)
 }
@@ -206,7 +209,7 @@ fn probe_smb1(dialer: &Dialer, target: SocketAddrV4) -> Option<bool> {
     let mut stream = dialer.connect(target).ok()?;
     let reply = exchange(&mut stream, &smb1_request(), deadline);
     match reply {
-        Ok(reply) if reply.is_empty() => (Instant::now() < deadline).then_some(false),
+        Ok(reply) if reply.is_empty() => Some(false),
         Ok(reply) => parse_smb1(&reply),
         Err(_) => None,
     }
@@ -318,6 +321,17 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_silent_server_is_a_timeout() -> io::Result<()> {
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+        let mut stream = TcpStream::connect(listener.local_addr()?)?;
+        stream.set_read_timeout(Some(std::time::Duration::from_millis(50)))?;
+        let deadline = Instant::now() + std::time::Duration::from_millis(100);
+        let error = exchange(&mut stream, b"hello", deadline).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        Ok(())
     }
 
     #[test]

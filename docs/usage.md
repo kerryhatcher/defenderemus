@@ -240,7 +240,11 @@ cargo run --locked -- lan-fingerprint --interface enp39s0 --all-ports --json 192
 - The default list has a few hundred TCP ports used by computers, phones,
   printers, cameras, storage, and network equipment. `--ports` replaces it
   and `--all-ports` scans 1 to 65535. The scan needs neither root nor a ping
-  reply. Raise `--timeout-ms` for a slow wireless device.
+  reply. Raise `--timeout-ms` for a slow wireless device. The default scan
+  usually takes under 30 seconds. `--all-ports` can take over half an hour
+  when the device silently drops connections. Service queries stop starting
+  after 60 seconds, and the report counts any that were missed. Silent ports
+  are tried again at the end, which helps when a device wakes from sleep.
 - Open ports are asked what they are using SMB, RDP, TLS, HTTP, or the
   service's own banner. NetBIOS, mDNS, SSDP, and SNMPv3 discovery are asked
   over UDP. The command never logs in, guesses passwords, or sends exploit

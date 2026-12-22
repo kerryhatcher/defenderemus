@@ -31,7 +31,7 @@ use serde::Serialize;
 use std::{
     io,
     net::{Ipv4Addr, SocketAddrV4},
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
 /// An open TCP port and what its service said.
@@ -161,6 +161,8 @@ pub struct FingerprintReport {
 
 /// Most services queried at once.
 const PROBE_WORKERS: usize = 16;
+/// Time after which no further service query starts.
+const QUERY_BUDGET: Duration = Duration::from_secs(60);
 
 /// Scan and query one on-link target, then identify it and assess exposure.
 ///
@@ -182,6 +184,10 @@ pub fn fingerprint(
         source: lan.source,
         timeout: options.timeout,
     };
+    // One connection fills the neighbor cache, so a baseline MAC exists.
+    if let Some(&port) = options.ports.first() {
+        let _ = dialer.connect(SocketAddrV4::new(target, port));
+    }
     let before = neighbor(lan, target)?;
     let results = net::scan(&dialer, target, &options.ports)?;
     let ports_in = |state| {
@@ -213,7 +219,7 @@ pub fn fingerprint(
     let unanswered = services.iter().filter(|item| item.error.is_some()).count();
     if unanswered > 0 {
         notes.push(format!(
-            "{unanswered} open ports stopped answering. The device may be asleep, so wake it and scan again."
+            "{unanswered} open ports did not answer or were not queried in time. The device may be asleep, so wake it and scan again."
         ));
     }
     let mac = after.or(before);
@@ -238,6 +244,15 @@ pub fn fingerprint(
     })
 }
 
+/// Whether lowercase `text` contains `word` as a whole word.
+fn has_word(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(start, _)| {
+        let before = text[..start].chars().next_back();
+        let after = text[start + word.len()..].chars().next();
+        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphabetic)
+    })
+}
+
 fn neighbor(lan: &Lan, target: Ipv4Addr) -> io::Result<Option<NeighborClue>> {
     if target == lan.source {
         return Ok(None);
@@ -255,7 +270,7 @@ fn status(before: Option<&str>, after: Option<&str>, answered: bool) -> (CheckSt
         return (
             CheckStatus::Inconclusive,
             vec![format!(
-                "The address moved from {before} to {after} during the scan, so results may mix two devices."
+                "The MAC address changed from {before} to {after} around the scan, so results may mix two devices."
             )],
         );
     }
@@ -265,19 +280,38 @@ fn status(before: Option<&str>, after: Option<&str>, answered: bool) -> (CheckSt
             vec!["The target did not reply. It may be offline or filtering, so this does not show that nothing is exposed.".to_owned()],
         );
     }
-    (CheckStatus::Completed, Vec::new())
+    let mut notes = Vec::new();
+    if before.is_none() {
+        notes.push("No MAC address was known before the scan, so a move to another device could not be checked.".to_owned());
+    }
+    (CheckStatus::Completed, notes)
 }
 
 /// Query every open port, then retry failed queries once, keeping port order.
 fn query(dialer: &Dialer, target: Ipv4Addr, ports: &[u16]) -> io::Result<Vec<Service>> {
-    query_with(ports, |port| ask(dialer, SocketAddrV4::new(target, port)))
+    query_with(ports, QUERY_BUDGET, |port| {
+        ask(dialer, SocketAddrV4::new(target, port))
+    })
 }
 
 fn query_with(
     ports: &[u16],
+    budget: Duration,
     ask: impl Fn(u16) -> io::Result<Reply> + Sync,
 ) -> io::Result<Vec<Service>> {
-    let pass = |ports: &[u16]| net::pooled(PROBE_WORKERS, ports, |&port| service(port, ask(port)));
+    let started = Instant::now();
+    let pass = |ports: &[u16]| {
+        net::pooled(PROBE_WORKERS, ports, |&port| {
+            if started.elapsed() < budget {
+                service(port, ask(port))
+            } else {
+                service(
+                    port,
+                    Err(io::Error::other("not queried: time limit reached")),
+                )
+            }
+        })
+    };
     let (failed, mut services): (Vec<_>, Vec<_>) = pass(ports)?
         .into_iter()
         .partition(|service| service.error.is_some());
@@ -360,17 +394,41 @@ mod tests {
     #[test]
     fn steady_answers_complete() {
         let mac = Some("02:00:5e:00:53:01");
-        for before in [mac, None] {
-            let (status, notes) = status(before, mac, true);
-            assert!(matches!(status, CheckStatus::Completed));
-            assert_eq!(notes, [""; 0]);
-        }
+        let (result, notes) = status(mac, mac, true);
+        assert!(matches!(result, CheckStatus::Completed));
+        assert_eq!(notes, [""; 0]);
+    }
+
+    #[test]
+    fn a_missing_baseline_mac_is_noted() {
+        let (result, notes) = status(None, Some("02:00:5e:00:53:01"), true);
+        assert!(matches!(result, CheckStatus::Completed));
+        assert!(notes[0].contains("could not be checked"));
+    }
+
+    #[test]
+    fn words_match_only_at_boundaries() {
+        assert!(has_word("cisco ios", "cisco"));
+        assert!(has_word("(win32) openssl", "win32"));
+        assert!(has_word("francisco, a cisco shop", "cisco"));
+        assert!(has_word("esp32-example", "esp32"));
+        assert!(!has_word("san francisco weather", "cisco"));
+        assert!(!has_word("badminton club", "admin"));
+        assert!(!has_word("appleton library", "apple"));
+    }
+
+    #[test]
+    fn queries_stop_when_the_budget_is_spent() -> io::Result<()> {
+        let services = query_with(&[22, 80], Duration::ZERO, |_| Ok(Reply::None))?;
+        assert_eq!(services.len(), 2);
+        assert!(services.iter().all(|service| service.error.is_some()));
+        Ok(())
     }
 
     #[test]
     fn failed_queries_are_retried_after_the_first_pass() -> io::Result<()> {
         let asked = std::sync::Mutex::new(Vec::new());
-        let services = query_with(&[22, 80], |port| {
+        let services = query_with(&[22, 80], QUERY_BUDGET, |port| {
             let mut asked = asked.lock().unwrap();
             asked.push(port);
             if port == 22 && asked.len() <= 2 {

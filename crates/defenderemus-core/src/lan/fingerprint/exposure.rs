@@ -1,13 +1,15 @@
 //! Exposure findings for open services. Each states only what was observed.
 
-use super::{Exposure, HttpInfo, Reply, Service, Severity};
+use super::{Exposure, HttpInfo, Reply, Service, Severity, has_word};
 use Severity::{High, Low, Medium};
 
 fn is_admin_page(http: &HttpInfo) -> bool {
     http.realm.is_some()
         || http.title.as_deref().is_some_and(|title| {
             let title = title.to_ascii_lowercase();
-            title.contains("login") || title.contains("admin")
+            ["login", "admin", "administrator", "administration"]
+                .iter()
+                .any(|word| has_word(&title, word))
         })
 }
 
@@ -163,7 +165,7 @@ impl Findings {
     }
 
     fn banner(&mut self, port: u16, text: &str) {
-        if matches!(port, 23 | 2323) {
+        if matches!(port, 23 | 2323) && !text.starts_with("SSH-") {
             self.add(
                 "telnet-open",
                 High,
@@ -311,6 +313,11 @@ mod tests {
                 "{rule} should stay silent"
             );
         }
+    }
+
+    #[test]
+    fn ssh_on_a_telnet_port_is_not_telnet() {
+        assert_eq!(rules(2323, banner("SSH-2.0-Example")), [""; 0]);
     }
 
     #[test]

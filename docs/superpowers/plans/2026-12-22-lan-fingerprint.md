@@ -6,7 +6,7 @@
 
 **Architecture:** A bounded TCP connect scan feeds per-protocol probes. Each probe is a thin socket function around a pure parser that returns a typed reply. Classification and exposure rules are pure functions over those replies.
 
-**Tech Stack:** Rust, `std::net`, `socket2`, `rustls` (ring), `x509-parser`, existing serde/clap/rusqlite.
+**Tech Stack:** Rust, `std::net`, `socket2`, `rustls` (ring), `x509-cert`, existing serde/clap/rusqlite.
 
 **Spec:** `docs/superpowers/specs/2026-12-22-lan-fingerprint-design.md`
 
@@ -19,7 +19,7 @@
 - At most 64 concurrent connections. Default timeout 1000 ms, range 100-10000. One retry, only after a timeout.
 - Every reply: at most 64 KiB and a total deadline of 5 s. Every parser takes `&[u8]`, never panics, and returns `Option`.
 - Fixtures use invented names and RFC 5737 addresses. Live runs use a temporary `--report-dir`.
-- Dependencies: `socket2 = "0.6"`; `rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }`; `x509-parser = { version = "0.18", default-features = false }`. Update `Cargo.lock` with the pinned toolchain.
+- Dependencies: `socket2 = "0.6"`; `rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }`; `x509-cert = { version = "0.2", default-features = false, features = ["std"] }`. Update `Cargo.lock` with the pinned toolchain.
 - Builds queue on a machine-wide lock. Run one filtered `nextest` command per check. Do not set `CARGO_UNLIMITED`.
 - All paths below are under `crates/defenderemus-core/src/lan/` unless they start with `crates/` or `docs/`.
 
@@ -89,7 +89,7 @@
 
 ### Task 3: HTTP, TLS, and banners
 
-**Files:** Create `fingerprint/http.rs`, `fingerprint/tls.rs`, `fingerprint/banner.rs`. Modify the core `Cargo.toml` (`rustls`, `x509-parser`) and `Cargo.lock`.
+**Files:** Create `fingerprint/http.rs`, `fingerprint/tls.rs`, `fingerprint/banner.rs`. Modify the core `Cargo.toml` (`rustls`, `x509-cert`) and `Cargo.lock`.
 
 **Interfaces produced:**
 - `pub struct HttpInfo { pub status: u16, pub server, pub title, pub realm, pub location: Option<String> }`; `http::get(&mut (impl Read + Write), host: Ipv4Addr, path: &str) -> Option<(HttpInfo, Vec<u8>)>`, where the `Vec` is the body; `http::parse(&[u8]) -> Option<HttpInfo>`

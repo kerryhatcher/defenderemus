@@ -1,10 +1,14 @@
 //! Combine service replies into one platform with its evidence.
 
-use super::{Clue, Confidence, HttpInfo, Identity, Platform, Reply, Service, Strength, UdpInfo};
+use super::{
+    Clue, Confidence, HttpInfo, Identity, Platform, Reply, Service, Strength, UdpInfo, has_word,
+};
 use Platform::{
     Android, Apple, Bsd, Camera, Embedded, Linux, Nas, NetworkEquipment, Printer, Unknown, Windows,
 };
 use std::collections::{BTreeMap, BTreeSet};
+
+const SAMBA: &str = "Linux or Unix with Samba";
 
 /// Lowercase product text, its platform and a display name. Device types come
 /// before operating systems because many devices run Linux or a BSD.
@@ -70,7 +74,7 @@ const PRODUCTS: &[(&str, Platform, &str)] = &[
     ("rocky linux", Linux, "Rocky Linux"),
     ("almalinux", Linux, "AlmaLinux"),
     ("alpine", Linux, "Alpine Linux"),
-    ("samba", Linux, "Linux or Unix with Samba"),
+    ("samba", Linux, SAMBA),
     ("linux", Linux, "Linux"),
 ];
 
@@ -152,7 +156,8 @@ impl Leads {
 
     fn text(&mut self, strength: Strength, source: &str, field: &str, text: &str) {
         let lower = text.to_ascii_lowercase();
-        if let Some((_, platform, name)) = PRODUCTS.iter().find(|(part, ..)| lower.contains(part)) {
+        if let Some((_, platform, name)) = PRODUCTS.iter().find(|(part, ..)| has_word(&lower, part))
+        {
             // A device's own model text is more useful than our generic name.
             let description = if strength == Strength::Direct {
                 text
@@ -239,7 +244,7 @@ fn gather(services: &[Service], udp: &UdpInfo, vendor: Option<&str>) -> Leads {
                     Strength::Banner,
                     &source,
                     "SMB reply matches Samba".to_owned(),
-                    "Linux or Unix with Samba",
+                    SAMBA,
                 ),
                 Some((major, minor, build)) => leads.add(
                     Windows,
@@ -296,6 +301,14 @@ fn gather(services: &[Service], udp: &UdpInfo, vendor: Option<&str>) -> Leads {
     }
     if let Some(vendor) = vendor {
         leads.text(Strength::Port, "MAC address", "Vendor", vendor);
+    }
+    // Samba runs on any Unix, so it supports a BSD named elsewhere.
+    if leads.0.iter().any(|lead| lead.clue.platform == Bsd) {
+        for lead in &mut leads.0 {
+            if lead.description == SAMBA {
+                lead.clue.platform = Bsd;
+            }
+        }
     }
     leads
 }
@@ -364,6 +377,11 @@ fn choose(leads: &[Lead]) -> Option<Platform> {
     {
         return None;
     }
+    // The device's own statement decides, however many hosted services differ.
+    let scores: BTreeMap<_, _> = scores
+        .into_iter()
+        .filter(|(platform, _)| direct.is_empty() || direct.contains(platform))
+        .collect();
     let (&leader, &best) = scores.iter().max_by_key(|(_, score)| **score)?;
     // Prefer a supported device type over the system it runs on.
     let device = scores
@@ -526,6 +544,25 @@ mod tests {
         ];
         let identity = classify(&router, &UdpInfo::default(), None);
         assert_eq!(identity.platform, Platform::NetworkEquipment);
+        assert_eq!(identity.confidence, Confidence::Medium);
+    }
+
+    #[test]
+    fn hosted_services_do_not_outvote_a_direct_statement() {
+        let mut services = vec![smb((10, 0, 26100))];
+        services.extend([8081, 8082, 8083, 8084].map(|port| web(port, "Apache (Debian)")));
+        let identity = classify(&services, &UdpInfo::default(), None);
+        assert_eq!(identity.platform, Platform::Windows);
+        assert_eq!(identity.confidence, Confidence::Medium);
+        assert_eq!(identity.conflicts.len(), 4);
+    }
+
+    #[test]
+    fn samba_on_bsd_is_bsd() {
+        let ssh = service(22, Reply::Banner("SSH-2.0-OpenSSH_9.6 FreeBSD-1".into()));
+        let identity = classify(&[ssh, smb((6, 1, 0))], &UdpInfo::default(), None);
+        assert_eq!(identity.platform, Platform::Bsd);
+        assert_eq!(identity.description, "FreeBSD");
         assert_eq!(identity.confidence, Confidence::Medium);
     }
 

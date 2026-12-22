@@ -2,7 +2,7 @@
 
 use super::{
     http::{self, HttpInfo},
-    net::{Dialer, PROBE_DEADLINE, read_until},
+    net::{Dialer, PROBE_DEADLINE, Timed, read_until},
 };
 use rustls::{
     ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned,
@@ -15,9 +15,13 @@ use std::{
     io::{self, Write},
     net::{IpAddr, SocketAddrV4},
     sync::Arc,
-    time::Instant,
+    time::{Duration, Instant},
 };
-use x509_parser::extensions::GeneralName;
+use x509_cert::{
+    Certificate,
+    der::Decode,
+    ext::pkix::{SubjectAltName, name::GeneralName},
+};
 
 /// Most certificate names kept in a report.
 const MAX_NAMES: usize = 20;
@@ -73,28 +77,32 @@ impl ServerCertVerifier for InspectOnly {
 }
 
 fn describe(der: &[u8], info: &mut TlsInfo) {
-    let Ok((_, certificate)) = x509_parser::parse_x509_certificate(der) else {
+    let Ok(certificate) = Certificate::from_der(der) else {
         return;
     };
+    let certificate = certificate.tbs_certificate;
     let name = |value: String| {
         let value: String = value.chars().take(200).collect();
         (!value.is_empty()).then_some(value)
     };
-    info.subject = name(certificate.subject().to_string());
-    info.issuer = name(certificate.issuer().to_string());
-    info.not_after_unix_seconds = Some(certificate.validity().not_after.timestamp());
-    if let Ok(Some(names)) = certificate.subject_alternative_name() {
+    info.subject = name(certificate.subject.to_string());
+    info.issuer = name(certificate.issuer.to_string());
+    let not_after = certificate.validity.not_after.to_unix_duration();
+    info.not_after_unix_seconds = i64::try_from(not_after.as_secs()).ok();
+    if let Ok(Some((_, names))) = certificate.get::<SubjectAltName>() {
         info.names = names
-            .value
-            .general_names
+            .0
             .iter()
             .filter_map(|entry| match entry {
-                GeneralName::DNSName(dns) => name((*dns).to_owned()),
-                GeneralName::IPAddress(bytes) => <[u8; 4]>::try_from(*bytes)
-                    .map(IpAddr::from)
-                    .or_else(|_| <[u8; 16]>::try_from(*bytes).map(IpAddr::from))
-                    .ok()
-                    .map(|address| address.to_string()),
+                GeneralName::DnsName(dns) => name(dns.to_string()),
+                GeneralName::IpAddress(address) => {
+                    let bytes = address.as_bytes();
+                    <[u8; 4]>::try_from(bytes)
+                        .map(IpAddr::from)
+                        .or_else(|_| <[u8; 16]>::try_from(bytes).map(IpAddr::from))
+                        .ok()
+                        .map(|address| address.to_string())
+                }
                 _ => None,
             })
             .take(MAX_NAMES)
@@ -105,7 +113,8 @@ fn describe(der: &[u8], info: &mut TlsInfo) {
 fn connect(
     dialer: &Dialer,
     target: SocketAddrV4,
-) -> io::Result<Option<StreamOwned<ClientConnection, std::net::TcpStream>>> {
+    limit: Duration,
+) -> io::Result<Option<StreamOwned<ClientConnection, Timed>>> {
     #[expect(
         deprecated,
         reason = "inspection sends no secrets, and ring avoids a C toolchain dependency"
@@ -119,8 +128,9 @@ fn connect(
         .with_no_client_auth();
     let name = ServerName::from(IpAddr::V4(*target.ip()));
     let mut session = ClientConnection::new(Arc::new(config), name).map_err(io::Error::other)?;
-    let mut socket = dialer.connect(target)?;
-    let deadline = Instant::now() + PROBE_DEADLINE;
+    let stream = dialer.connect(target)?;
+    let deadline = Instant::now() + limit;
+    let mut socket = Timed { stream, deadline };
     while session.is_handshaking() {
         match session.complete_io(&mut socket) {
             Ok(_) => {}
@@ -191,7 +201,7 @@ pub(super) fn probe(
 ) -> io::Result<Option<(TlsInfo, Option<HttpInfo>)>> {
     let mut info = TlsInfo::default();
     let mut page = None;
-    let modern = match connect(dialer, target) {
+    let modern = match connect(dialer, target, PROBE_DEADLINE) {
         Err(error) if error.kind() == io::ErrorKind::TimedOut => return Ok(None),
         result => result?,
     };
@@ -200,6 +210,7 @@ pub(super) fn probe(
         if let Some(leaf) = stream.conn.peer_certificates().and_then(<[_]>::first) {
             describe(leaf, &mut info);
         }
+        stream.sock.deadline = Instant::now() + PROBE_DEADLINE;
         page = http::get(&mut stream, *target.ip(), "/").map(|(details, _)| details);
     }
     for (minor, version) in [(1, "TLS 1.0"), (2, "TLS 1.1")] {
@@ -255,6 +266,36 @@ mod tests {
     }
 
     #[test]
+    fn a_drip_fed_handshake_stops_at_the_deadline() -> io::Result<()> {
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+        let port = listener.local_addr()?.port();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            // One large record that arrives a byte at a time for four seconds.
+            let _ = stream.write_all(&[0x16, 3, 3, 0x40, 0]);
+            for _ in 0..200 {
+                if stream.write_all(&[2]).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let dialer = Dialer {
+            source: std::net::Ipv4Addr::LOCALHOST,
+            timeout: Duration::from_secs(1),
+        };
+        let target = SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, port);
+        let started = Instant::now();
+        let result = connect(&dialer, target, Duration::from_millis(300));
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(
+            result.map(|_| ()).map_err(|error| error.kind()),
+            Err(io::ErrorKind::TimedOut)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn a_service_without_tls_is_not_reported_as_tls() -> io::Result<()> {
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
         let port = listener.local_addr()?.port();
@@ -265,7 +306,7 @@ mod tests {
         });
         let dialer = Dialer {
             source: std::net::Ipv4Addr::LOCALHOST,
-            timeout: std::time::Duration::from_secs(1),
+            timeout: Duration::from_secs(1),
         };
         let target = SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, port);
         assert!(probe(&dialer, target)?.is_none());

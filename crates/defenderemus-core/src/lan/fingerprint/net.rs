@@ -3,7 +3,7 @@
 use serde::Serialize;
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
 use std::{
-    io::{self, Read},
+    io::{self, Read, Write},
     net::{Ipv4Addr, SocketAddrV4, TcpStream, UdpSocket},
     sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant},
@@ -54,6 +54,44 @@ impl Dialer {
 
     pub(super) fn udp(&self) -> io::Result<UdpSocket> {
         UdpSocket::bind((self.source, 0))
+    }
+}
+
+/// A connection that fails once its deadline passes.
+///
+/// TLS reads loop inside the library until a whole record arrives, so the
+/// deadline has to live below them to stop a slow sender.
+#[derive(Debug)]
+pub(super) struct Timed {
+    pub(super) stream: TcpStream,
+    pub(super) deadline: Instant,
+}
+
+impl Timed {
+    fn check(&self) -> io::Result<()> {
+        if Instant::now() < self.deadline {
+            Ok(())
+        } else {
+            Err(io::ErrorKind::TimedOut.into())
+        }
+    }
+}
+
+impl Read for Timed {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.check()?;
+        self.stream.read(buffer)
+    }
+}
+
+impl Write for Timed {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.check()?;
+        self.stream.write(data)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
     }
 }
 
@@ -190,7 +228,6 @@ pub(super) fn pooled<T: Sync, R: Send>(
 mod tests {
     use super::*;
     use std::{
-        io::Write,
         net::{Ipv4Addr, TcpListener},
         time::{Duration, Instant},
     };
