@@ -1,4 +1,6 @@
-use crate::{history, investigation, kubernetes, lan, lan_crypto, storage, write_json};
+use crate::{
+    history, investigation, kubernetes, lan, lan_crypto, lan_fingerprint, storage, write_json,
+};
 use clap::{Args, Parser, Subcommand};
 use defenderemus_core::audit_localhost_with_inventory;
 use std::{
@@ -156,6 +158,9 @@ enum AuditCommand {
 
     /// Check a specific LAN endpoint against selected NSA cryptographic guidance.
     LanCrypto(lan_crypto::CryptoArgs),
+
+    /// Identify one LAN device from its open ports and review what it exposes.
+    LanFingerprint(lan_fingerprint::FingerprintArgs),
 
     /// Identify LAN peers using cached MAC addresses and optional passive fingerprints.
     LanIdentify(investigation::IdentityArgs),
@@ -319,6 +324,7 @@ fn execute_command(
         AuditCommand::LanDiscover(args) => lan::discover(&args, &path()?, stdout),
         AuditCommand::LanCapture(args) => lan::capture(args, &path()?, stdout),
         AuditCommand::LanCrypto(args) => lan_crypto::run(&args, &path()?, stdout),
+        AuditCommand::LanFingerprint(args) => lan_fingerprint::run(&args, &path()?, stdout),
         AuditCommand::LanIdentify(args) => investigation::identify(&args, &path()?, stdout),
         AuditCommand::SshReview(args) => investigation::ssh(&args, &path()?, stdout),
         AuditCommand::IdsReview(args) => investigation::ids(&args, &path()?, stdout),

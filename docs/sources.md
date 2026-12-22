@@ -33,6 +33,9 @@
 
 - [IEEE MAC address assignment registries](https://standards.ieee.org/products-programs/regauth/) and [TShark manufacturer table](https://www.wireshark.org/docs/man-pages/tshark.html)
 - [p0f passive fingerprints and log format](https://github.com/p0f/p0f/blob/master/docs/README)
+- [Windows 11 release and build numbers](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information)
+- [Windows 10 release and build numbers](https://learn.microsoft.com/en-us/windows/release-health/release-information)
+- [Windows Server release and build numbers](https://learn.microsoft.com/en-us/windows/release-health/windows-server-release-info)
 - [systemd journalctl](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html) and [Fail2ban client](https://github.com/fail2ban/fail2ban/blob/master/man/fail2ban-client.1)
 - [Suricata EVE JSON format](https://docs.suricata.io/en/latest/output/eve/eve-json-format.html) and [Zeek connection log](https://docs.zeek.org/en/current/logs/conn.html)
 

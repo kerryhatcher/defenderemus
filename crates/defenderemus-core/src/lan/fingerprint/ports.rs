@@ -104,13 +104,13 @@ pub fn parse(list: &str) -> Result<Vec<u16>, String> {
             .ok_or_else(|| format!("invalid port {text:?}"))
     };
     let mut ports = std::collections::BTreeSet::new();
-    for item in list.split(',') {
-        let (first, last) = item.split_once('-').unwrap_or((item, item));
-        let (first, last) = (number(first)?, number(last)?);
-        if first > last {
-            return Err(format!("port range {item:?} runs backwards"));
+    for entry in list.split(',') {
+        let (start, end) = entry.split_once('-').unwrap_or((entry, entry));
+        let (start, end) = (number(start)?, number(end)?);
+        if start > end {
+            return Err(format!("port range {entry:?} runs backwards"));
         }
-        ports.extend(first..=last);
+        ports.extend(start..=end);
     }
     Ok(ports.into_iter().collect())
 }

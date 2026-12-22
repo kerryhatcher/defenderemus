@@ -537,7 +537,7 @@ mod tests {
         ];
         let identity = classify(&services, &model("Example Network Camera"), None);
         assert_eq!(identity.platform, Platform::Camera);
-        assert!(identity.conflicts.is_empty());
+        assert_eq!(identity.conflicts, []);
     }
 
     #[test]
@@ -565,6 +565,6 @@ mod tests {
         let identity = classify(&[service(80, Reply::None)], &UdpInfo::default(), None);
         assert_eq!(identity.platform, Platform::Unknown);
         assert_eq!(identity.description, "Unknown device");
-        assert!(identity.evidence.is_empty());
+        assert_eq!(identity.evidence, []);
     }
 }

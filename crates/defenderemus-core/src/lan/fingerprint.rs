@@ -363,7 +363,7 @@ mod tests {
         for before in [mac, None] {
             let (status, notes) = status(before, mac, true);
             assert!(matches!(status, CheckStatus::Completed));
-            assert!(notes.is_empty());
+            assert_eq!(notes, [""; 0]);
         }
     }
 

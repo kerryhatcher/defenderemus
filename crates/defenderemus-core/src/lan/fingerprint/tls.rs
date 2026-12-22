@@ -106,6 +106,10 @@ fn connect(
     dialer: &Dialer,
     target: SocketAddrV4,
 ) -> io::Result<Option<StreamOwned<ClientConnection, std::net::TcpStream>>> {
+    #[expect(
+        deprecated,
+        reason = "inspection sends no secrets, and ring avoids a C toolchain dependency"
+    )]
     let provider = ring::default_provider();
     let config = ClientConfig::builder_with_provider(Arc::new(provider.clone()))
         .with_safe_default_protocol_versions()

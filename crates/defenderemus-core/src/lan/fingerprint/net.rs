@@ -204,7 +204,7 @@ mod tests {
             started + Duration::from_millis(200),
             |_| false,
         );
-        assert!(!bytes.is_empty());
+        assert_ne!(bytes, [0_u8; 0]);
         assert!(started.elapsed() < Duration::from_secs(1));
         drop(stream);
         server.join().unwrap();

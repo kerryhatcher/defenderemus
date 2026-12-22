@@ -390,7 +390,7 @@ mod tests {
         let mut reply = mdns();
         let last = reply.len() - 1;
         reply[last] = u8::try_from(last - 1).unwrap();
-        assert!(parse_mdns(&reply).is_empty());
+        assert_eq!(parse_mdns(&reply), [""; 0]);
     }
 
     #[test]
@@ -454,7 +454,7 @@ mod tests {
             timeout: Duration::from_secs(1),
         };
         let target = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
-        assert!(exchange(&dialer, target, b"one").is_empty());
+        assert_eq!(exchange(&dialer, target, b"one"), [[0; 0]; 0]);
         assert_eq!(exchange(&dialer, target, b"two"), [b"right".to_vec()]);
         server.join().unwrap();
         Ok(())

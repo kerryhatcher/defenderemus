@@ -9,6 +9,7 @@ mod investigation;
 mod kubernetes;
 mod lan;
 mod lan_crypto;
+mod lan_fingerprint;
 mod storage;
 
 use std::io::{self, Write};
