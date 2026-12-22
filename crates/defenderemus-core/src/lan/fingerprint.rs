@@ -2,3 +2,5 @@
 
 mod net;
 pub mod ports;
+mod rdp;
+mod smb;
