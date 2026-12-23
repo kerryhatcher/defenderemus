@@ -437,6 +437,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "macOS assigns only 127.0.0.1 to the loopback interface"
+    )]
     fn replies_from_other_hosts_are_ignored() -> io::Result<()> {
         let service = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
         let stranger = UdpSocket::bind((Ipv4Addr::new(127, 0, 0, 2), 0))?;
