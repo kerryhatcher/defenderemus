@@ -475,6 +475,12 @@ mod tests {
             },
         )
         .expect_err("unused interface must be rejected before network collection");
-        assert!(error.to_string().contains("Ethernet interface"), "{error}");
+        // LAN access is refused off Linux before the interface is looked up.
+        let expected = if cfg!(target_os = "linux") {
+            "Ethernet interface"
+        } else {
+            "requires Linux"
+        };
+        assert!(error.to_string().contains(expected), "{error}");
     }
 }

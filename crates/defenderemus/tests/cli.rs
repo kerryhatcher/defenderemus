@@ -104,7 +104,13 @@ fn exploitability_scan_validates_options_before_network_collection() -> io::Resu
         .output()?;
     let stderr = String::from_utf8_lossy(&allowed.stderr);
     assert_eq!(allowed.status.code(), Some(1), "{stderr}");
-    assert!(stderr.contains("Ethernet interface"), "{stderr}");
+    // LAN access is refused off Linux before the interface is looked up.
+    let expected = if cfg!(target_os = "linux") {
+        "Ethernet interface"
+    } else {
+        "requires Linux"
+    };
+    assert!(stderr.contains(expected), "{stderr}");
     assert!(!stderr.contains("--allow-proof"), "{stderr}");
     Ok(())
 }
