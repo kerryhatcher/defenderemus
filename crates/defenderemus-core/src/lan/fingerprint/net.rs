@@ -246,7 +246,12 @@ mod tests {
         let closed = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?
             .local_addr()?
             .port();
-        let results = scan(&dialer(), Ipv4Addr::LOCALHOST, &[open, closed])?;
+        // Windows retries a refused connection for about two seconds.
+        let dialer = Dialer {
+            timeout: Duration::from_secs(5),
+            ..dialer()
+        };
+        let results = scan(&dialer, Ipv4Addr::LOCALHOST, &[open, closed])?;
         let state = |port| results.iter().find(|r| r.port == port).map(|r| r.state);
         assert_eq!(state(open), Some(PortState::Open));
         assert_eq!(state(closed), Some(PortState::Closed));
