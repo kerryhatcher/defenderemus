@@ -1,0 +1,269 @@
+{
+  "schema_version": 1,
+  "id": "defenderemus-core",
+  "version": "1.0.0",
+  "generated_at_unix_seconds": 1797897600,
+  "sources": [
+    {
+      "project": "Defenderemus",
+      "url": "https://github.com/kerryhatcher/defenderemus",
+      "revision": "core-1.0.0",
+      "license": "AGPL-3.0-only",
+      "attribution": "Defenderemus maintainers",
+      "imported_ids": []
+    }
+  ],
+  "rules": [
+    {
+      "id": "git-config-exposed",
+      "title": "Exposed Git configuration",
+      "description": "A web server returned a Git configuration file at the conventional location.",
+      "remediation": "Block access to .git metadata at the web server or reverse proxy and remove deployed repository data from the document root.",
+      "severity": {
+        "cvss": 5.3,
+        "cwe": ["CWE-538"]
+      },
+      "references": [
+        {"kind": "cwe", "id": "CWE-538"}
+      ],
+      "confidence_basis": "remote_active",
+      "safety": {
+        "profile": "safe",
+        "read_only": true,
+        "state_changing": false,
+        "max_requests": 1,
+        "follow_redirects": false,
+        "max_response_bytes": 65536
+      },
+      "target": {
+        "protocols": ["http", "https"],
+        "service_hints": ["http", "https"]
+      },
+      "probe": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/.git/config",
+        "headers": {
+          "Accept": "text/plain",
+          "Accept-Encoding": "identity"
+        }
+      },
+      "matchers": {
+        "kind": "all",
+        "matchers": [
+          {"kind": "status", "value": 200},
+          {"kind": "body_contains", "value": "[core]"},
+          {"kind": "body_contains", "value": "repositoryformatversion"}
+        ]
+      },
+      "extractors": [],
+      "prerequisites": [],
+      "exploit_metadata": {
+        "known_exploited": false,
+        "public_module": false,
+        "public_poc": false,
+        "references": []
+      }
+    },
+    {
+      "id": "apache-server-status-exposed",
+      "title": "Apache server-status exposed",
+      "description": "An Apache server-status page was readable without observed authentication.",
+      "remediation": "Restrict server-status to loopback or trusted administrative addresses and require authentication.",
+      "severity": {
+        "cvss": 3.7,
+        "cwe": ["CWE-200"]
+      },
+      "references": [
+        {"kind": "cwe", "id": "CWE-200"}
+      ],
+      "confidence_basis": "remote_active",
+      "safety": {
+        "profile": "safe",
+        "read_only": true,
+        "state_changing": false,
+        "max_requests": 1,
+        "follow_redirects": false,
+        "max_response_bytes": 65536
+      },
+      "target": {
+        "protocols": ["http", "https"],
+        "service_hints": ["http", "https"]
+      },
+      "probe": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/server-status",
+        "headers": {
+          "Accept": "text/plain",
+          "Accept-Encoding": "identity"
+        }
+      },
+      "matchers": {
+        "kind": "all",
+        "matchers": [
+          {"kind": "status", "value": 200},
+          {"kind": "body_contains", "value": "Apache Server Status"}
+        ]
+      },
+      "extractors": [],
+      "prerequisites": [],
+      "exploit_metadata": {
+        "known_exploited": false,
+        "public_module": false,
+        "public_poc": false,
+        "references": []
+      }
+    },
+    {
+      "id": "prometheus-metrics-exposed",
+      "title": "Prometheus metrics endpoint exposed",
+      "description": "A Prometheus text-format metrics endpoint responded successfully.",
+      "remediation": "Restrict the metrics endpoint to trusted scrapers and avoid exposing operational metadata to untrusted networks.",
+      "severity": {
+        "cvss": 3.7,
+        "cwe": ["CWE-200"]
+      },
+      "references": [
+        {"kind": "cwe", "id": "CWE-200"}
+      ],
+      "confidence_basis": "remote_active",
+      "safety": {
+        "profile": "safe",
+        "read_only": true,
+        "state_changing": false,
+        "max_requests": 1,
+        "follow_redirects": false,
+        "max_response_bytes": 65536
+      },
+      "target": {
+        "protocols": ["http", "https"],
+        "service_hints": ["http", "https"]
+      },
+      "probe": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/metrics",
+        "headers": {
+          "Accept": "text/plain",
+          "Accept-Encoding": "identity"
+        }
+      },
+      "matchers": {
+        "kind": "all",
+        "matchers": [
+          {"kind": "status", "value": 200},
+          {"kind": "body_contains", "value": "# HELP"}
+        ]
+      },
+      "extractors": [],
+      "prerequisites": [],
+      "exploit_metadata": {
+        "known_exploited": false,
+        "public_module": false,
+        "public_poc": false,
+        "references": []
+      }
+    },
+    {
+      "id": "actuator-health-proof",
+      "title": "Actuator health exposure confirmed",
+      "description": "A non-destructive read-only proof check confirmed the exposed actuator health endpoint.",
+      "remediation": "Restrict management endpoints to an administration network and enable authentication where appropriate.",
+      "severity": {
+        "cvss": 3.1,
+        "cwe": ["CWE-200"]
+      },
+      "references": [
+        {"kind": "cwe", "id": "CWE-200"}
+      ],
+      "confidence_basis": "exploit_proof",
+      "safety": {
+        "profile": "proof",
+        "read_only": true,
+        "state_changing": false,
+        "max_requests": 1,
+        "follow_redirects": false,
+        "max_response_bytes": 65536
+      },
+      "target": {
+        "protocols": ["http", "https"],
+        "service_hints": ["http", "https"]
+      },
+      "probe": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/actuator/health",
+        "headers": {
+          "Accept": "application/json",
+          "Accept-Encoding": "identity"
+        }
+      },
+      "matchers": {
+        "kind": "all",
+        "matchers": [
+          {"kind": "status", "value": 200},
+          {"kind": "body_contains", "value": "\"UP\""}
+        ]
+      },
+      "extractors": [],
+      "prerequisites": [],
+      "exploit_metadata": {
+        "known_exploited": false,
+        "public_module": false,
+        "public_poc": false,
+        "references": []
+      }
+    },
+    {
+      "id": "actuator-health-exposed",
+      "title": "Actuator health endpoint exposed",
+      "description": "A health endpoint returned a success response with an UP status marker.",
+      "remediation": "Restrict management endpoints to an administration network and enable authentication where appropriate.",
+      "severity": {
+        "cvss": 3.1,
+        "cwe": ["CWE-200"]
+      },
+      "references": [
+        {"kind": "cwe", "id": "CWE-200"}
+      ],
+      "confidence_basis": "remote_active",
+      "safety": {
+        "profile": "safe",
+        "read_only": true,
+        "state_changing": false,
+        "max_requests": 1,
+        "follow_redirects": false,
+        "max_response_bytes": 65536
+      },
+      "target": {
+        "protocols": ["http", "https"],
+        "service_hints": ["http", "https"]
+      },
+      "probe": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/actuator/health",
+        "headers": {
+          "Accept": "application/json",
+          "Accept-Encoding": "identity"
+        }
+      },
+      "matchers": {
+        "kind": "all",
+        "matchers": [
+          {"kind": "status", "value": 200},
+          {"kind": "body_contains", "value": "\"UP\""}
+        ]
+      },
+      "extractors": [],
+      "prerequisites": [],
+      "exploit_metadata": {
+        "known_exploited": false,
+        "public_module": false,
+        "public_poc": false,
+        "references": []
+      }
+    }
+  ]
+}

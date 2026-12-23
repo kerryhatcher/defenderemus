@@ -31,7 +31,7 @@ pub(super) fn diagnostic(output: &Output) -> String {
     .to_owned()
 }
 
-pub(super) fn conventional_tls_port(port: u16) -> bool {
+pub(crate) fn conventional_tls_port(port: u16) -> bool {
     matches!(port, 443 | 465 | 636 | 853 | 993 | 995 | 2376 | 6443 | 8443)
 }
 

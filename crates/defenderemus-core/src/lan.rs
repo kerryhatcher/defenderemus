@@ -35,6 +35,28 @@ impl Lan {
         format!("{}/{}", self.network, self.prefix)
     }
 
+    /// Name of the selected Ethernet interface.
+    #[must_use]
+    pub fn interface_name(&self) -> &str {
+        &self.interface
+    }
+
+    /// Local IPv4 source address selected for this interface.
+    #[must_use]
+    pub fn source_address(&self) -> Ipv4Addr {
+        self.source
+    }
+
+    /// Validate that `target` is directly reachable on this interface.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the target is outside the selected subnet or has
+    /// no direct route on the interface.
+    pub fn validate_peer(&self, target: Ipv4Addr) -> io::Result<()> {
+        self.check_peer_route(target)
+    }
+
     fn bounds(&self) -> (u32, u32) {
         let network = u32::from(self.network);
         let broadcast = network | !mask(self.prefix);
@@ -450,6 +472,7 @@ mod tests {
             assert!(!lan.is_peer(Ipv4Addr::new(192, 168, 50, octet)));
         }
         assert!(lan.is_peer(Ipv4Addr::new(192, 168, 50, 6)));
+        assert!(lan.validate_peer(Ipv4Addr::new(8, 8, 8, 8)).is_err());
         let limit = |n| std::num::NonZeroU32::new(n).ok_or("invalid test limit");
         assert!(targets(&lan, limit(3)?).is_err());
         assert_eq!(

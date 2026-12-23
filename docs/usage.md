@@ -15,7 +15,7 @@ cargo run --locked -p defenderemus-desktop -- --report-dir /path/to/reports
 ```
 
 The desktop opens the CLI database at `~/.defenderemus/defenderemus.sqlite3`
-by default. It upgrades older databases to schema 6 and backfills a SQLite
+by default. It upgrades older databases to schema 7 and backfills a SQLite
 FTS5 index. CLI writes and desktop scans update the index in the same
 transaction as the report. Use current CLI and desktop builds with the upgraded
 database.
@@ -24,16 +24,17 @@ database.
   and outcomes from the latest saved Kubernetes scan. Compare two audit IDs
   from the same host to review changes in findings and installed packages.
 - **Explore records** searches findings, checks, package snapshots, triage,
-  LAN and investigation reports, and individual Kubernetes observations.
+  LAN and investigation reports, exploitability scans and findings, and
+  individual Kubernetes observations.
   Filter by record type or by host audit ID. Enable **FTS5 syntax** for
   expressions such as `"key exchange" OR openssh*`. Open a match to inspect
   its JSON. Export the filtered results as CSV or the selected record as JSON
   to a new local file.
 - **Run a scan** starts a localhost audit, Kubernetes audit, LAN discovery,
-  passive LAN capture, or targeted LAN cryptography check in the background.
-  The CLI and desktop share scan validation and limits. Desktop Kubernetes
-  scans are stored as investigation reports and can be opened with
-  `investigation-show` in the CLI.
+  passive LAN capture, targeted LAN cryptography check, or on-link
+  exploitability assessment in the background. The CLI and desktop share scan
+  validation and limits. Desktop Kubernetes scans are stored as investigation
+  reports and can be opened with `investigation-show` in the CLI.
 
 The desktop uses Slint's Winit backend with software rendering. Native scan
 collection requires Linux and the same tools and privileges as the CLI.
@@ -339,6 +340,75 @@ The CLI saves the endpoint observations and findings as JSON in SQLite's
 `lan_scans` table under `crypto_ssh` or `crypto_tls`. Set `--source` if the
 interface has multiple IPv4 addresses. Use `--report-dir` to store the report
 in a different database.
+
+## Assess exploitability on an on-link network
+
+```sh
+cargo run --locked -- exploitability-rules --json
+cargo run --locked -- exploitability-scan --interface enp5s0 \
+  --target 192.0.2.10 --ports 80,443 --profile safe --dry-run --json
+cargo run --locked -- exploitability-scan --interface enp5s0 \
+  --from-scan 12 --profile safe
+cargo run --locked -- exploitability-list --json
+cargo run --locked -- exploitability-show 7
+```
+
+`exploitability-scan` validates declarative JSON rules and produces an
+evidence-backed report. It never ships or executes payloads or exploit code.
+The `inventory` profile sends no packets and uses saved or imported evidence.
+The `fingerprint` profile collects bounded TCP, TLS, SSH, and HTTP headers.
+The `safe` profile executes reviewed read-only HTTP checks and protocol probes.
+Active profiles validate every target with the selected Ethernet interface's
+directly connected subnet check and reject off-link addresses. Limits bound
+hosts, ports, concurrency, requests, response bytes, and per-connection
+timeouts. Redirects
+are not followed, and response bodies are not retained; reports keep bounded
+redacted snippets, hashes, and provenance.
+
+Use `--profile proof --allow-proof` only for the bundled read-only proof checks.
+They stay non-destructive and opt-in. Do not treat a `not_indicated` result as
+proof that a host is secure; consult the coverage counts and failures.
+
+### Offline rules, enrichment, and imported evidence
+
+```sh
+cargo run --locked -- exploitability-import-nuclei \
+  --input ./curated-nuclei --output ./core-nuclei.json --json
+cargo run --locked -- exploitability-import-metasploit \
+  --source ./metasploit-framework --output ./msf-metadata.json --json
+cargo run --locked -- exploitability-enrich --rulepack ./core-nuclei.json \
+  --kev kev.json --epss epss.csv --nvd nvd.json --osv osv.json \
+  --metasploit-index ./msf-metadata.json --output ./enriched.json --json
+cargo run --locked -- exploitability-import-observations \
+  --format nuclei-jsonl --input findings.jsonl --json
+cargo run --locked -- exploitability-diff 7 8 --json
+```
+
+The Nuclei importer accepts only a reviewed HTTP subset (GET, HEAD, or OPTIONS,
+body/status matchers, and bounded extractors) from MIT templates. The
+Metasploit importer extracts factual metadata only from files with an explicit
+`MSF_LICENSE` or BSD declaration; it copies no Ruby code, payloads, or exploit
+implementations. Enrichment uses local snapshots and never calls external
+services during a scan.
+
+Data-only importers accept Nmap XML, Nuclei JSONL, OpenVAS report XML, Trivy
+JSON, and Grype JSON (`--format nmap-xml|nuclei-jsonl|openvas-xml|trivy-json|grype-json`).
+Imported findings are saved as reports and can be compared and triaged.
+
+### Triage and external validation
+
+```sh
+cargo run --locked -- exploitability-triage 7 <finding-id> \
+  --status in-progress --note "checking with the service owner"
+cargo run --locked -- exploitability-triage-history --scan-id 7 --json
+cargo run --locked -- exploitability-import-validation --file validations.json
+```
+
+The validation file contains a `validations` array with `scan_id`,
+`finding_id`, `source`, optional `reference`, `confirmed`, and `evidence`.
+Imported confirmations are shown with the saved report and upgrade the displayed
+assessment to `confirmed_exploitable`; the original scan record remains
+unchanged. The tool never performs the external validation itself.
 
 ## Trace a route and check private IPv4 reachability
 

@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod exploitability;
 pub mod forgejo;
 pub mod github;
 mod http;

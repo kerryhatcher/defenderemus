@@ -4,6 +4,7 @@
 
 mod cli;
 pub mod desktop;
+mod exploitability;
 mod github;
 mod history;
 mod investigation;

@@ -20,6 +20,20 @@ Research date: December 3, 2026. This comparison uses upstream documentation and
 
 For passive OS identification, MAC vendor lookup, intrusion detection, and SSH response, see [LAN device investigation](lan-investigation.md).
 
+## Exploitability assessment
+
+[Exploitability assessment and safe verification](exploitability-assessment.md)
+compares Metasploit, Nuclei, OpenVAS/Greenbone, Nmap NSE, RouterSploit, Nikto,
+sqlmap, and Exploit-DB, and proposes a Rust-native exploitability assessment
+feature. It separates vulnerability evidence, detection confidence,
+reachability, prerequisites, and exploit availability. Upstream licences are
+recorded as obligations, but Defenderemus's current AGPL-3.0-only licence is
+not treated as an immutable constraint. Payloads, exploit code, Nmap NSE
+scripts, Nikto databases, and OpenVAS Community Feed VTs remain out of scope
+for this first phase. sqlmap is licence-compatible under GPLv2-or-later, but is
+excluded from this feature on safety and scope grounds because it automates
+active SQL-injection exploitation rather than read-only assessment.
+
 ## Implications for Defenderemus
 
 Defenderemus already records individual Linux audits in SQLite, checks cached package updates by distribution, and probes SSH/TLS on loopback. The comparisons suggest three extensions that fit its current scope. [Defenderemus audit behavior](../usage.md#audit-the-local-host)

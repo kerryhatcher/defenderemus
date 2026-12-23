@@ -1,6 +1,6 @@
 use crate::{
-    github, history, investigation, kubernetes, lan, lan_crypto, lan_fingerprint, repositories,
-    storage, write_json,
+    exploitability, github, history, investigation, kubernetes, lan, lan_crypto, lan_fingerprint,
+    repositories, storage, write_json,
 };
 use clap::{Args, Parser, Subcommand};
 use defenderemus_core::audit_localhost_with_inventory;
@@ -196,6 +196,42 @@ enum AuditCommand {
     /// Check Kubernetes versions, workload images, and exposed services in all kubeconfig contexts.
     K8sAudit(kubernetes::AuditArgs),
 
+    /// Validate and inspect an exploitability rule pack.
+    ExploitabilityRules(exploitability::RulesArgs),
+
+    /// Assess on-link systems for known vulnerabilities and exposures.
+    ExploitabilityScan(exploitability::ScanArgs),
+
+    /// List saved exploitability assessments.
+    ExploitabilityList(exploitability::ListArgs),
+
+    /// Show a saved exploitability assessment as JSON.
+    ExploitabilityShow(exploitability::ShowArgs),
+
+    /// Import curated MIT Nuclei HTTP templates into a canonical rule pack.
+    ExploitabilityImportNuclei(exploitability::ImportNucleiArgs),
+
+    /// Import BSD-clean Metasploit module metadata without code or payloads.
+    ExploitabilityImportMetasploit(exploitability::ImportMetasploitArgs),
+
+    /// Enrich a rule pack from local KEV/EPSS/NVD/OSV/Metasploit snapshots.
+    ExploitabilityEnrich(exploitability::EnrichArgs),
+
+    /// Compare findings between two saved exploitability scans.
+    ExploitabilityDiff(exploitability::DiffArgs),
+
+    /// Record a triage decision for an exploitability finding.
+    ExploitabilityTriage(exploitability::TriageArgs),
+
+    /// List exploitability triage decisions.
+    ExploitabilityTriageHistory(exploitability::TriageHistoryArgs),
+
+    /// Import external validation records for saved findings.
+    ExploitabilityImportValidation(exploitability::ImportValidationArgs),
+
+    /// Import Nmap, Nuclei, `OpenVAS`, Trivy, or Grype results without probing.
+    ExploitabilityImportObservations(exploitability::ImportObservationsArgs),
+
     /// Audit this Linux host and save a mitigation report.
     #[command(name = "audit-localhost")]
     Run(AuditArgs),
@@ -243,6 +279,10 @@ pub(super) fn run_scan(path: &std::path::Path, args: Vec<String>) -> io::Result<
     execute_command(command, || Ok(path.to_path_buf()), &mut io::sink())
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "flat command dispatch maps every CLI subcommand directly to its module"
+)]
 fn execute_command(
     command: AuditCommand,
     path: impl FnOnce() -> io::Result<PathBuf>,
@@ -346,6 +386,28 @@ fn execute_command(
         AuditCommand::GithubAudit(args) => repositories::github(&args, &path()?, stdout),
         AuditCommand::ReposLocal(args) => repositories::local(&args, &path()?, stdout),
         AuditCommand::ForgejoAudit(args) => repositories::forgejo(&args, &path()?, stdout),
+        AuditCommand::ExploitabilityRules(args) => exploitability::rules(&args, stdout),
+        AuditCommand::ExploitabilityScan(args) => exploitability::scan(&args, &path()?, stdout),
+        AuditCommand::ExploitabilityList(args) => exploitability::list(&args, &path()?, stdout),
+        AuditCommand::ExploitabilityShow(args) => exploitability::show(&args, &path()?, stdout),
+        AuditCommand::ExploitabilityImportNuclei(args) => {
+            exploitability::import_nuclei(&args, stdout)
+        }
+        AuditCommand::ExploitabilityImportMetasploit(args) => {
+            exploitability::import_metasploit(&args, stdout)
+        }
+        AuditCommand::ExploitabilityEnrich(args) => exploitability::enrich(&args, stdout),
+        AuditCommand::ExploitabilityDiff(args) => exploitability::diff(&args, &path()?, stdout),
+        AuditCommand::ExploitabilityTriage(args) => exploitability::triage(&args, &path()?, stdout),
+        AuditCommand::ExploitabilityTriageHistory(args) => {
+            exploitability::triage_history(&args, &path()?, stdout)
+        }
+        AuditCommand::ExploitabilityImportValidation(args) => {
+            exploitability::import_validation(&args, &path()?, stdout)
+        }
+        AuditCommand::ExploitabilityImportObservations(args) => {
+            exploitability::import_observations(&args, &path()?, stdout)
+        }
         AuditCommand::Run(args) => run_audit(&path()?, &args, stdout),
     }
 }

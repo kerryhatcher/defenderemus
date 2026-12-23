@@ -241,7 +241,7 @@ export component Dashboard inherits Window {
                     }
                     ComboBox {
                         width: 170px;
-                        model: ["All records", "Host audits", "Findings", "Checks", "Packages", "Triage", "LAN scans", "Investigations", "Kubernetes software", "Kubernetes images", "Kubernetes exposures"];
+                        model: ["All records", "Host audits", "Findings", "Checks", "Packages", "Triage", "LAN scans", "Investigations", "Exploitability scans", "Exploitability findings", "Kubernetes software", "Kubernetes images", "Kubernetes exposures"];
                         current-index <=> root.category;
                         selected => { root.search(0); }
                     }
@@ -317,7 +317,7 @@ export component Dashboard inherits Window {
                     spacing: 11px;
                     Heading { text: "Scan configuration"; }
                     ComboBox {
-                        model: ["Localhost audit", "Kubernetes audit", "LAN discovery", "LAN passive capture", "LAN cryptography", "GitHub repositories", "Forgejo repositories", "Local Git repositories"];
+                        model: ["Localhost audit", "Kubernetes audit", "LAN discovery", "LAN passive capture", "LAN cryptography", "GitHub repositories", "Forgejo repositories", "Local Git repositories", "Exploitability scan"];
                         current-index <=> root.scan-kind;
                         selected => { scan-first.text = ""; scan-second.text = ""; scan-third.text = ""; }
                     }
@@ -329,7 +329,8 @@ export component Dashboard inherits Window {
                             : root.scan-kind == 4 ? "Check one SSH or TLS endpoint on the directly connected subnet."
                             : root.scan-kind == 5 ? "Audit repositories owned by a GitHub user or organization. Uses GitHub and OSV APIs. Set GITHUB_TOKEN for private repositories."
                             : root.scan-kind == 6 ? "Audit a Forgejo user or organization. Set FORGEJO_TOKEN before starting the app for private API access."
-                            : "Find Git worktrees recursively and check pinned dependencies against OSV.";
+                            : root.scan-kind == 7 ? "Find Git worktrees recursively and check pinned dependencies against OSV."
+                            : "Run a read-only exploitability assessment against an explicit on-link target.";
                     }
                     Label {
                         text: root.scan-kind == 0 ? "SSH ports" : root.scan-kind == 1 ? "Additional registries" : root.scan-kind == 5 ? "GitHub owner" : root.scan-kind == 6 ? "Forgejo HTTPS origin" : root.scan-kind == 7 ? "Local search root" : "LAN interface";
@@ -339,21 +340,22 @@ export component Dashboard inherits Window {
                     }
                     Label {
                         visible: root.scan-kind != 1 && root.scan-kind != 5 && root.scan-kind != 7;
-                        text: root.scan-kind == 0 ? "TLS ports" : root.scan-kind == 4 ? "Target IPv4 and port" : root.scan-kind == 6 ? "Forgejo owner" : "Source IPv4";
+                        text: root.scan-kind == 0 ? "TLS ports" : root.scan-kind == 4 ? "Target IPv4 and port" : root.scan-kind == 6 ? "Forgejo owner" : root.scan-kind == 8 ? "Target IPv4 addresses" : "Source IPv4";
                     }
                     scan-second := LineEdit {
                         visible: root.scan-kind != 1 && root.scan-kind != 5 && root.scan-kind != 7;
-                        placeholder-text: root.scan-kind == 0 ? "Optional ports, separated by commas" : root.scan-kind == 4 ? "192.0.2.5:443" : root.scan-kind == 6 ? "User or organization" : "Optional local address";
+                        placeholder-text: root.scan-kind == 0 ? "Optional ports, separated by commas" : root.scan-kind == 4 ? "192.0.2.5:443" : root.scan-kind == 6 ? "User or organization" : root.scan-kind == 8 ? "192.0.2.5, 192.0.2.6" : "Optional local address";
                     }
-                    Label { visible: root.scan-kind == 4 || root.scan-kind == 6; text: root.scan-kind == 6 ? "Owner type" : "Protocol and optional TLS server name"; }
+                    Label { visible: root.scan-kind == 4 || root.scan-kind == 6 || root.scan-kind == 8; text: root.scan-kind == 6 ? "Owner type" : root.scan-kind == 8 ? "Ports and assessment profile" : "Protocol and optional TLS server name"; }
                     scan-protocol := ComboBox { visible: root.scan-kind == 4 || root.scan-kind == 6; model: root.scan-kind == 6 ? ["User", "Organization"] : ["TLS", "SSH"]; }
-                    scan-third := LineEdit { visible: root.scan-kind == 4; placeholder-text: "Optional TLS server name"; }
+                    scan-profile := ComboBox { visible: root.scan-kind == 8; model: ["Inventory", "Fingerprint", "Safe"]; }
+                    scan-third := LineEdit { visible: root.scan-kind == 4 || root.scan-kind == 8; placeholder-text: root.scan-kind == 8 ? "Default 22,80,443,8080,8443" : "Optional TLS server name"; }
                     HorizontalLayout {
                         Button {
                             text: root.busy-scan ? "Scan running…" : "Start scan";
                             enabled: root.ready && !root.busy-scan;
                             primary: true;
-                            clicked => { root.run-scan(root.scan-kind, scan-first.text, scan-second.text, scan-third.text, scan-protocol.current-index); }
+                            clicked => { root.run-scan(root.scan-kind, scan-first.text, scan-second.text, scan-third.text, root.scan-kind == 8 ? scan-profile.current-index : scan-protocol.current-index); }
                         }
                         Rectangle { horizontal-stretch: 1; }
                     }
