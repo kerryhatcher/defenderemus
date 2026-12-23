@@ -4,6 +4,7 @@
 
 mod cli;
 pub mod desktop;
+mod exploitability;
 mod history;
 mod investigation;
 mod kubernetes;

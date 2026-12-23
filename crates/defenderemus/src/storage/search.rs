@@ -117,42 +117,81 @@ const SOURCES: &[Source] = &[
 pub(super) fn migrate(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     tx.execute_batch(SCHEMA)?;
     for source in SOURCES {
-        let Source {
-            table,
-            category,
-            key,
-            report,
-            title,
-            summary,
-            payload,
-            time,
-        } = source;
-        let select = format!(
-            "SELECT '{category}', CAST({key} AS TEXT), {report}, {title}, {summary}, {payload}, {time}"
-        );
-        let insert = "INSERT INTO search_documents(category, source_key, report_id, title, summary, payload, recorded_at)";
-        let backfill = select.replace("$row", "source");
-        let values = select.replace("$row", "new");
-        let old_key = key.replace("$row", "old");
-        let delete = format!(
-            "DELETE FROM search_documents WHERE category = '{category}' AND source_key = CAST({old_key} AS TEXT);"
-        );
-        tx.execute_batch(&format!(
-            "{insert} {backfill} FROM {table} AS source;
-             CREATE TRIGGER {table}_search_insert AFTER INSERT ON {table} BEGIN
-                 {insert} {values};
-             END;
-             CREATE TRIGGER {table}_search_delete AFTER DELETE ON {table} BEGIN
-                 {delete}
-             END;
-             CREATE TRIGGER {table}_search_update AFTER UPDATE ON {table} BEGIN
-                 {delete}
-                 {insert} {values};
-             END;"
-        ))?;
+        add_source(tx, source)?;
     }
     kubernetes_documents(tx)?;
     tx.pragma_update(None, "user_version", 6)
+}
+
+fn add_source(tx: &Transaction<'_>, source: &Source) -> rusqlite::Result<()> {
+    let Source {
+        table,
+        category,
+        key,
+        report,
+        title,
+        summary,
+        payload,
+        time,
+    } = source;
+    let select = format!(
+        "SELECT '{category}', CAST({key} AS TEXT), {report}, {title}, {summary}, {payload}, {time}"
+    );
+    let insert = "INSERT INTO search_documents(category, source_key, report_id, title, summary, payload, recorded_at)";
+    let backfill = select.replace("$row", "source");
+    let values = select.replace("$row", "new");
+    let old_key = key.replace("$row", "old");
+    let delete = format!(
+        "DELETE FROM search_documents WHERE category = '{category}' AND source_key = CAST({old_key} AS TEXT);"
+    );
+    tx.execute_batch(&format!(
+        "{insert} {backfill} FROM {table} AS source;
+         CREATE TRIGGER {table}_search_insert AFTER INSERT ON {table} BEGIN
+             {insert} {values};
+         END;
+         CREATE TRIGGER {table}_search_delete AFTER DELETE ON {table} BEGIN
+             {delete}
+         END;
+         CREATE TRIGGER {table}_search_update AFTER UPDATE ON {table} BEGIN
+             {delete}
+             {insert} {values};
+         END;"
+    ))
+}
+
+pub(super) fn migrate_exploitability(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    let scan_time =
+        "(SELECT generated_at_unix_seconds FROM exploitability_scans WHERE id = $row.scan_id)";
+    let sources = [
+        Source {
+            table: "exploitability_scans",
+            category: "exploitability",
+            key: "$row.id",
+            report: "$row.id",
+            title: "$row.rule_pack_id || ' ' || $row.rule_pack_version",
+            summary: "$row.profile || ' · ' || $row.interface || ' · ' || $row.subnet",
+            payload: "$row.report_json",
+            time: "$row.generated_at_unix_seconds",
+        },
+        Source {
+            table: "exploitability_findings",
+            category: "exploitability_finding",
+            key: "json_array($row.scan_id, $row.finding_id)",
+            report: "$row.scan_id",
+            title: "$row.title",
+            summary: "$row.assessment || ' · ' || $row.host || ':' || $row.port || ' · ' || $row.rule_id",
+            payload: "json_object('finding_id',$row.finding_id,'host',$row.host,'port',$row.port,
+                         'rule_id',$row.rule_id,'assessment',$row.assessment,
+                         'confidence_basis',$row.confidence_basis,'confidence_score',$row.confidence_score,
+                         'vulnerability_state',$row.vulnerability_state,'reachability',$row.reachability,
+                         'exploit_availability',$row.exploit_availability,'cve',$row.cve,'title',$row.title)",
+            time: scan_time,
+        },
+    ];
+    for source in &sources {
+        add_source(tx, source)?;
+    }
+    Ok(())
 }
 
 fn kubernetes_documents(tx: &Transaction<'_>) -> rusqlite::Result<()> {

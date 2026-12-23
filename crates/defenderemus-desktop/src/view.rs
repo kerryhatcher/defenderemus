@@ -22,6 +22,8 @@ const CATEGORIES: &[&str] = &[
     "triage",
     "lan",
     "investigation",
+    "exploitability",
+    "exploitability_finding",
     "k8s_software",
     "k8s_image",
     "k8s_exposure",
@@ -263,6 +265,20 @@ impl Controller {
                 protocol: if protocol == 0 { "tls" } else { "ssh" }.into(),
                 server_name: third.trim().to_owned(),
             },
+            5 => Scan::Exploitability {
+                interface: first,
+                target: second,
+                ports: if third.trim().is_empty() {
+                    "22,80,443,8080,8443".to_owned()
+                } else {
+                    third.to_owned()
+                },
+                profile: match protocol {
+                    0 => "inventory".to_owned(),
+                    1 => "fingerprint".to_owned(),
+                    _ => "safe".to_owned(),
+                },
+            },
             _ => return,
         };
         ui.set_busy_scan(true);
@@ -370,6 +386,7 @@ fn show_summary(ui: &Dashboard, summary: Summary) {
         ("Packages", "package"),
         ("LAN scans", "lan"),
         ("Investigations", "investigation"),
+        ("Exploitability scans", "exploitability"),
     ];
     ui.set_metrics(model(metrics.into_iter().map(|(label, category)| {
         Metric {
@@ -426,4 +443,31 @@ fn show_summary(ui: &Dashboard, summary: Summary) {
             ) / 1000.,
         }
     })));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CATEGORIES;
+    use defenderemus::desktop::{Scan, scan};
+
+    #[test]
+    fn exposes_exploitability_categories_in_search() {
+        assert!(CATEGORIES.contains(&"exploitability"));
+        assert!(CATEGORIES.contains(&"exploitability_finding"));
+    }
+
+    #[test]
+    fn desktop_exploitability_scan_uses_cli_validation() {
+        let error = scan(
+            std::path::Path::new("/nonexistent/defenderemus.sqlite3"),
+            Scan::Exploitability {
+                interface: "unused0".to_owned(),
+                target: "192.0.2.5".to_owned(),
+                ports: "80".to_owned(),
+                profile: "safe".to_owned(),
+            },
+        )
+        .expect_err("unused interface must be rejected before network collection");
+        assert!(error.to_string().contains("Ethernet interface"), "{error}");
+    }
 }

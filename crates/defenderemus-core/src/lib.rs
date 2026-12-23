@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod exploitability;
 pub mod investigation;
 pub mod kubernetes;
 pub mod lan;

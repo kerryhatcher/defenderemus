@@ -51,6 +51,12 @@ pub enum Scan {
         protocol: String,
         server_name: String,
     },
+    Exploitability {
+        interface: String,
+        target: String,
+        ports: String,
+        profile: String,
+    },
 }
 
 /// Run a scan and save its report to the shared database.
@@ -93,6 +99,21 @@ pub fn scan(path: &Path, scan: Scan) -> io::Result<()> {
             ];
             values(&mut args, "--server-name", &server_name);
             args.extend(["--".into(), target]);
+        }
+        Scan::Exploitability {
+            interface,
+            target,
+            ports,
+            profile,
+        } => {
+            args = vec![
+                "exploitability-scan".into(),
+                format!("--interface={interface}"),
+                format!("--profile={profile}"),
+                format!("--ports={ports}"),
+            ];
+            values(&mut args, "--target", &target);
+            args.push("--json".into());
         }
     }
     cli::run_scan(path, args)

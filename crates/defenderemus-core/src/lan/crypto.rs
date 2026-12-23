@@ -109,7 +109,7 @@ pub fn audit(
     Ok(report)
 }
 
-fn valid_server_name(name: &str) -> bool {
+pub(crate) fn valid_server_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 253
         && name.split('.').all(|label| {

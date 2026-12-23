@@ -50,6 +50,10 @@ fn verify(db: &Connection) -> rusqlite::Result<Verification> {
         (5, "investigation_reports"),
         (6, "search_documents"),
         (6, "report_fts"),
+        (7, "exploitability_scans"),
+        (7, "exploitability_findings"),
+        (7, "exploitability_triage_events"),
+        (7, "exploitability_validations"),
     ] {
         if schema_version >= since
             && !contains_table.query_row([table], |row| row.get::<_, bool>(0))?
@@ -110,6 +114,21 @@ mod tests {
         let output = String::from_utf8(output)?;
         assert!(output.contains("missing referenced record in audits"));
         assert!(output.contains("table installed_packages is missing"));
+        Ok(())
+    }
+
+    #[test]
+    fn verifies_schema_seven_after_migration() -> Result<(), Box<dyn std::error::Error>> {
+        let mut db = fixture()?;
+        db.pragma_update(None, "foreign_keys", true)?;
+        let tx = db.transaction()?;
+        crate::storage::migrate(&tx)?;
+        tx.commit()?;
+        let mut output = Vec::new();
+        print(&db, true, &mut output)?;
+        let result: serde_json::Value = serde_json::from_slice(&output)?;
+        assert_eq!(result["schema_version"], 7);
+        assert_eq!(result["ok"], true);
         Ok(())
     }
 }
