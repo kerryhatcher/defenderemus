@@ -19,7 +19,7 @@ sha2 = "0.10"
 socket2 = "0.6"
 toml = "0.8.23"
 ureq = { version = "2.12.1", default-features = false, features = ["tls", "json"] }
-x509-cert = { version = "0.2", default-features = false, features = ["std"] }
+x509-cert = { version = "0.3", default-features = false, features = ["std"] }
 yaml-rust2 = { version = "0.13.2", default-features = false }
 
 [lints]
